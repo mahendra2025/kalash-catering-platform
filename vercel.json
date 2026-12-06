@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node --test tests/landing.test.js tests/manpower.test.js tests/packaging.test.js tests/multiday-manpower.test.js tests/multiday-event.test.js tests/event-operations.test.js tests/vendor-ledger.test.js && mkdir -p public && cp index.html public/index.html",
+  "buildCommand": "node --test tests/landing.test.js tests/manpower.test.js tests/packaging.test.js tests/multiday-manpower.test.js tests/multiday-event.test.js tests/event-operations.test.js tests/vendor-ledger.test.js tests/vendor-advanced.test.js && mkdir -p public && cp index.html public/index.html",
   "outputDirectory": "public",
   "functions": {
     "api/*.js": {
