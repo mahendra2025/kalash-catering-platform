@@ -52,10 +52,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host(): return self.json(403,{'error':'Local host required'})
         if self.path=='/': return self.send_data(200,HTML.read_bytes(),'text/html; charset=utf-8')
-        if self.path in ('/landing.html','/landing-bridge.js','/landing.js'):
-            asset=HTML.parent/'public'/self.path[1:]
-            if not asset.is_file(): return self.json(404,{'error':'Not found'})
-            return self.send_data(200,asset.read_bytes(),'text/html; charset=utf-8' if self.path.endswith('.html') else 'text/javascript; charset=utf-8')
         if self.path=='/api/catalog':
             # Reject cross-site navigation/fetch to the local API.
             if self.headers.get('Sec-Fetch-Site') not in (None,'same-origin','none'): return self.json(403,{'error':'Local request required'})
