@@ -1,0 +1,2 @@
+# Vendor workspace UX
+Prominent Rate Cards shortcut and second tab; compact filters with clear action, contextual master views, collapsible due breakdown and exports; rate cards and vendor directory responsive card grids; vendor onboarding continues into rate card form; inline editor with cancel, rate preview, agreed charge preview and fill-full-balance payment helper. All existing ledger actions and underlying costing rules preserved. No schema or production changes.
