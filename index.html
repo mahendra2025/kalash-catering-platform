@@ -477,6 +477,26 @@ function materialQtyChange(source,state,id,value,dept,disposable=false){
 function dressQtyChange(source,state,id,value){return materialQtyChange(source,state,id,value,'Dress & Uniform')}
 function opsMaterialView(rows,dept,disposable=false){return rows.filter(r=>r.dept===dept&&(dept!=='Equipment'||opsIsDisposable(r)===disposable))}
 function opsMaterialCategories(dept,disposable=false){return dept==='Dress & Uniform'?['Staff Uniforms']:disposable?['Packaging & Disposables']:EQUIP_CATEGORIES.filter(k=>!['Staff Uniforms','Packaging & Disposables'].includes(k))}
+function materialCatalogueRows(rows,dept,disposable,scope,scopeOptions){
+ const selected=scopeOptions.find(s=>s.scope===(scope||'shared'));
+ if(!selected)return [];
+ const actual=opsVisible(opsMaterialView(rows,dept,disposable),dept,scope,'');
+ const seen=new Set(actual.map(r=>equipPhotoKey(r.item)));
+ const names=opsMaterialCategories(dept,disposable).flatMap(k=>EQUIP_GROUPS[k]).filter(n=>!seen.has(equipPhotoKey(n)));
+ return equipTemplateRows(rows,selected,names,()=> 'catalogue',dept).filter(r=>dept!=='Equipment'||opsIsDisposable(r)===disposable).map(r=>({...r,id:'manual:catalogue:'+encodeURIComponent(JSON.stringify([dept,r.scope,r.item])),catalogue:true}));
+}
+function materialDisplayRows(rows,dept,disposable,scope,scopeOptions){
+ return [...opsMaterialView(rows,dept,disposable),...materialCatalogueRows(rows,dept,disposable,scope,scopeOptions)]
+}
+function materialCatalogueQty(source,state,suggestion,value,dept,disposable){
+ if(!suggestion?.catalogue||String(value??'').trim()==='')return null;
+ if(state.manual.length>=500)throw Error('Maximum 500 manual requirements');
+ if([...opsMaterialRows(source,state),...state.manual].some(r=>r.dept===dept&&r.scope===suggestion.scope&&equipPhotoKey(r.item)===equipPhotoKey(suggestion.item)))throw Error('Item already exists in this function');
+ const {catalogue,...row}=suggestion;
+ const trial={...state,manual:[...state.manual,row]};
+ const next=materialQtyChange(source,trial,row.id,value,dept,disposable);
+ state.manual=trial.manual;return next
+}
 function opsState(x){
  const p=x.work?.ops;
  return {records:p?.records&&typeof p.records==='object'&&!Array.isArray(p.records)?p.records:{},manual:Array.isArray(p?.manual)?p.manual:[],notes:typeof p?.notes==='string'?p.notes:'',uniformQty:p?.uniformQty&&typeof p.uniformQty==='object'&&!Array.isArray(p.uniformQty)?p.uniformQty:{},disposableQty:p?.disposableQty&&typeof p.disposableQty==='object'&&!Array.isArray(p.disposableQty)?p.disposableQty:{},equipmentTracking:p?.equipmentTracking&&typeof p.equipmentTracking==='object'&&!Array.isArray(p.equipmentTracking)?p.equipmentTracking:{}};
@@ -514,7 +534,7 @@ function renderEventOperations(panel,x){
  const w=x.work||(x.work={}),source=opsPlanSource(x);let state=structuredClone(opsState(x));
  const allRows=()=>[...opsMaterialRows(source.rows,state),...state.manual],scopes=()=>opsScopes(source,state.manual);
  let dept=OPS_DEPTS[0],scope='',query='',pageNum=1,selected=null,equipFilter='',equipPhase='All',photos=equipPhotoStore(db),disposableView=false;
- const materialView=()=>dept==='Equipment'||dept==='Dress & Uniform',viewLabel=()=>disposableView?'Disposables':dept,viewCats=()=>opsMaterialCategories(dept,disposableView);
+ const materialView=()=>dept==='Equipment'||dept==='Dress & Uniform',viewLabel=()=>disposableView?'Disposables':dept,viewCats=()=>opsMaterialCategories(dept,disposableView),displayRows=()=>materialDisplayRows(allRows(),dept,disposableView,scope,scopes());
  const labels={'Menu Assignment':{owner:'Chef / station vendor',done:'Assigned qty'},'Grocery':{owner:'Supplier',done:'Purchased qty'},'Manpower':{owner:'Contractor / team lead',done:'Confirmed staff'},'Dress & Uniform':{owner:'Uniform in-charge',done:'Issued sets'},'Equipment':{owner:'Store / rental vendor',done:'Packed / arranged qty'},'Transport':{owner:'Driver / transporter',done:'Confirmed qty'}};
  panel.innerHTML='<div class="demo-steps">EVENT EXECUTION / SIX DEPARTMENTS</div><h2>Event planning</h2><p>Requirements follow the saved menu and costing. Planning records are operational only; they do not add expenses to the quotation. Save costing changes first, then revisit this page.</p><div class="demo-action"><button type="button" id="opsMenu" class="secondary">Open Menu Studio</button><button type="button" id="opsCost" class="secondary">Open Menu Costing</button><button type="button" id="opsExport" class="secondary">Export plan JSON</button><button type="button" id="opsPrint" class="secondary">Print selected department</button></div><div id="opsWarning"></div><div id="opsTabs" class="ops-tabs"></div><div class="grid"><label>Date / function filter<select id="opsScope"></select></label><label>Search item / role<input id="opsSearch" placeholder="Search requirements"></label></div><div id="opsSummary"></div><div id="equipTools" hidden></div><div class="demo-action"><button type="button" id="opsAdd">+ Add manual requirement</button><button type="button" class="secondary" id="opsPrev">Previous</button><span id="opsPage" class="demo-help"></span><button type="button" class="secondary" id="opsNext">Next</button></div><div id="opsRows" class="tablewrap"></div><div id="opsEditor"></div><details class="mp-section" id="opsLegacy"><summary>Existing event notes & checklist (preserved)</summary><form id="opsLegacyForm"></form></details>';
  const persist=()=>{const prev=w.ops;w.ops=structuredClone(state);if(save())return true;w.ops=prev;state=structuredClone(opsState(x));notify('Could not save plan. Export a backup before closing.');return false};
@@ -523,7 +543,7 @@ function renderEventOperations(panel,x){
  function warnings(){const msgs=[...source.issues];const orphan=opsOrphans(allRows(),state.records);if(orphan.length)msgs.push(orphan.length+' saved execution records no longer match the current source; kept in export for recovery.');$('opsWarning').innerHTML=msgs.length?'<details class="demo-alert"><summary>'+msgs.length+' planning checks — review before execution</summary><ul>'+msgs.map(m=>'<li>'+esc(m)+'</li>').join('')+'</ul></details>':''}
  function draw(){warnings();$('opsLegacy').hidden=materialView();$('opsTabs').innerHTML=OPS_DEPTS.flatMap(d=>d==='Equipment'?[d,'Disposables']:[d]).map(d=>{const actual=d==='Disposables'?'Equipment':d,a=opsMaterialView(allRows(),actual,d==='Disposables'),done=a.filter(r=>opsRecord(r,state.records[r.id]).status==='Completed').length;return '<button type="button" data-ops-dept="'+esc(d)+'" class="'+(viewLabel()===d?'active':'secondary')+'">'+esc(d)+' <small>'+(['Equipment','Disposables','Dress & Uniform'].includes(d)?a.length+' items':done+'/'+a.length)+'</small></button>'}).join('');
  $('opsScope').innerHTML=scopesMarkup(scope,true);if(!$('opsScope').value&&scope)scope='';
- const baseRows=opsVisible(opsMaterialView(allRows(),dept,disposableView),dept,scope,query);const rows=materialView()?baseRows.filter(equipMatches):baseRows,pages=Math.max(1,Math.ceil(rows.length/40));pageNum=Math.min(Math.max(1,pageNum),pages);
+ const baseRows=opsVisible(materialView()?displayRows():opsMaterialView(allRows(),dept,disposableView),dept,scope,query);const rows=materialView()?baseRows.filter(equipMatches):baseRows,pages=Math.max(1,Math.ceil(rows.length/40));pageNum=Math.min(Math.max(1,pageNum),pages);
  $('opsPage').textContent=rows.length+' items · '+pageNum+'/'+pages;$('opsPrev').disabled=pageNum===1;$('opsNext').disabled=pageNum===pages;
  $('opsSummary').innerHTML=dept==='Grocery'?'<details><summary>Combined requirement by ingredient & unit (current filter)</summary><div class="tablewrap"><table><tr><th>Ingredient</th><th>Required</th></tr>'+opsGrocerySum(rows).map(g=>'<tr><td>'+esc(g.item)+'</td><td>'+g.qty+' '+esc(g.unit)+'</td></tr>').join('')+'</table></div><p class="demo-help">Allocate stock to individual functions once. Combined amounts are estimates, not actual purchases.</p></details>':'';
  if(materialView()){drawEquip(baseRows,rows.slice((pageNum-1)*40,pageNum*40));return}else $('equipTools').hidden=true;
@@ -532,7 +552,7 @@ function renderEventOperations(panel,x){
  function equipMatches(r){return !equipFilter||equipCategory(r)===equipFilter}
  function materialQuantityCell(r){
  const filled=r.qty!==null&&r.qty!==undefined,whole=materialWholeQty(r),linked=r.dept==='Equipment'&&r.source==='Menu Costing',sourceQty=r.sourceQty??r.qty;
- return '<div class="dress-qty-wrap"><input class="dress-qty '+(filled?'qty-filled':'qty-empty')+'" type="number" inputmode="'+(whole?'numeric':'decimal')+'" min="'+(whole?'1':'.001')+'" max="'+(r.dept==='Dress & Uniform'?'1000000':'1000000000')+'" step="'+(whole?'1':'.001')+'" placeholder="Enter qty" aria-label="Required quantity for '+esc(r.item)+'" data-material-qty="'+esc(r.id)+'" value="'+esc(r.qty??'')+'"><small>'+esc(r.unit||'pc')+'</small>'+(r.source==='Manual requirement'?'<button type="button" class="secondary dress-edit" data-material-id="'+esc(r.id)+'" aria-label="Edit unit or remove '+esc(r.item)+'">Edit</button>':'')+(linked?'<small class="material-linked">Costing: '+esc(sourceQty+' '+r.unit)+(r.sourceQty!==undefined?' · Planning override':'')+'</small>':'')+'</div>';
+ return '<div class="dress-qty-wrap"><input class="dress-qty '+(filled?'qty-filled':'qty-empty')+'" type="number" inputmode="'+(whole?'numeric':'decimal')+'" min="'+(whole?'1':'.001')+'" max="'+(r.dept==='Dress & Uniform'?'1000000':'1000000000')+'" step="'+(whole?'1':'.001')+'" placeholder="Enter qty" aria-label="Required quantity for '+esc(r.item)+'" data-material-qty="'+esc(r.id)+'" value="'+esc(r.qty??'')+'"><small>'+esc(r.unit||'pc')+'</small>'+(r.source==='Manual requirement'&&!r.catalogue?'<button type="button" class="secondary dress-edit" data-material-id="'+esc(r.id)+'" aria-label="Edit unit or remove '+esc(r.item)+'">Edit</button>':'')+(linked?'<small class="material-linked">Costing: '+esc(sourceQty+' '+r.unit)+(r.sourceQty!==undefined?' · Planning override':'')+'</small>':'')+'</div>';
  }
  function materialTable(rows,print=false){
  return '<table class="ops-table material-requirements"><thead><tr><th>Photo</th><th>Item / function</th><th>Requirement</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+(print?equipPhotoMarkup(r.item,photos):'<button type="button" class="equip-photo-button" data-equip-photo="'+esc(r.item)+'" aria-label="Upload or change '+esc(r.item)+' photo">'+equipPhotoMarkup(r.item,photos)+'</button>')+'</td><td><b>'+esc(r.item)+'</b><br><small>'+esc((r.date?r.date+' · ':'')+r.fn)+'</small></td><td>'+(print?esc(r.qty===null?'Confirm quantity':r.qty+' '+r.unit):materialQuantityCell(r))+'</td></tr>').join('')+'</tbody></table>'
@@ -540,9 +560,9 @@ function renderEventOperations(panel,x){
  function printMaterial(){const rows=opsVisible(opsMaterialView(allRows(),dept,disposableView),dept,scope,query).filter(equipMatches);vendorPrint(viewLabel()+' requirement list','<p>'+esc(x.name+' · '+x.type)+'</p>'+materialTable(rows,true).replace(/class="equip-photo /g,'style="width:55px;height:55px;object-fit:contain" class="equip-photo '))}
  function drawEquip(baseRows,rows){
  const el=$('equipTools');el.hidden=false;
- el.innerHTML=(disposableView?'<p class="demo-help">Enter actual planning quantity directly. Clear a costing-linked quantity to restore the calculated requirement. Planning changes do not change quotation costs.</p>':'')+'<div class="demo-action"><button type="button" id="equipChecklist">+ Choose items</button><button type="button" class="secondary" id="equipPhotoLibrary">Photo library</button><button type="button" class="secondary" id="equipPrint">Print requirements</button></div><div class="grid"><label>Category<select id="equipGroup"><option value="">All categories</option>'+opts(viewCats(),equipFilter)+'</select></label></div>';
+ el.innerHTML='<p class="demo-help">All standard items are ready below. Type a quantity to add that item to this event. Empty catalogue items are not saved or printed.</p>'+(disposableView?'<p class="demo-help">Enter actual planning quantity directly. Clear a costing-linked quantity to restore the calculated requirement. Planning changes do not change quotation costs.</p>':'')+'<div class="demo-action"><button type="button" id="equipChecklist">+ Choose items</button><button type="button" class="secondary" id="equipPhotoLibrary">Photo library</button><button type="button" class="secondary" id="equipPrint">Print requirements</button></div><div class="grid"><label>Category<select id="equipGroup"><option value="">All categories</option>'+opts(viewCats(),equipFilter)+'</select></label></div>';
  $('equipGroup').onchange=e=>{equipFilter=e.target.value;pageNum=1;draw()};$('equipChecklist').onclick=templateEditor;$('equipPhotoLibrary').onclick=photoLibrary;$('equipPrint').onclick=printMaterial;
- $('opsRows').innerHTML=materialTable(rows)+(rows.length?'':'<p>No items. Choose items or add a requirement.</p>');
+ $('opsRows').innerHTML=materialTable(rows)+(rows.length?'':'<p>No items match your filters. Clear search or select another date/function.</p>');
  }
  function materialEditor(row){
  const manual=!row||row.source==='Manual requirement',uniform=!!row&&row.dept==='Dress & Uniform'&&row.source==='Manpower plan',s=row?.scope||scope||'shared';
@@ -607,14 +627,16 @@ function renderEventOperations(panel,x){
  $('opsPrev').onclick=()=>{pageNum--;draw()};$('opsNext').onclick=()=>{pageNum++;draw()};
  $('opsRows').onchange=e=>{
  const input=e.target.closest('[data-material-qty]');if(!input||!materialView())return;
- const id=input.dataset.materialQty,previous=opsMaterialView(allRows(),dept,disposableView).find(r=>r.id===id);
+ const id=input.dataset.materialQty,previous=displayRows().find(r=>r.id===id);
  if(!previous)return;
  try{
   if(input.validity.badInput)throw Error('Enter a valid quantity');
-  const next=materialQtyChange(source.rows,state,id,input.value,dept,disposableView);
+  const next=previous.catalogue?materialCatalogueQty(source.rows,state,previous,input.value,dept,disposableView):materialQtyChange(source.rows,state,id,input.value,dept,disposableView);
+  if(!next)return;
   if(next.version!==previous.version&&!persist())throw Error('Could not save requirement');
   input.value=next.qty??'';input.classList.toggle('qty-filled',next.qty!==null);input.classList.toggle('qty-empty',next.qty===null);
   const linked=input.parentElement.querySelector('.material-linked');if(linked)linked.textContent='Costing: '+(next.sourceQty??next.qty)+' '+next.unit+(next.sourceQty!==undefined?' · Planning override':'');
+  if(previous.catalogue){const cell=input.closest('td');if(cell)cell.innerHTML=materialQuantityCell(next);const tab=$('opsTabs').querySelector('[data-ops-dept="'+viewLabel()+'"] small');if(tab)tab.textContent=opsMaterialView(allRows(),dept,disposableView).length+' items';}
   if(next.version!==previous.version)notify(cloudMode?'Quantity updated — Save to cloud when finished':'Requirement quantity saved');
  }catch(err){input.value=previous.qty??'';notify(err.message)}
  };
