@@ -1,0 +1,2 @@
+# Vendor management
+Vendors page: create departmental vendor records; assign vendors from confirmed event requirements (or choose registered vendor in Event Planning). One agreed charge per requirement; quantity × rate, with/without grocery, advance/partial payment history, duplicate receipt and overpayment checks. Finance shows agreed, paid and outstanding separately; existing actual total expense is manual and inclusive, not automatically summed with vendor payments. No bank transfers are initiated. Local browser demo only; production unchanged.
