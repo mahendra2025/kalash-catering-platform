@@ -1,0 +1,2 @@
+# Unified owner workspace UI
+Grouped navigation, responsive mobile menu, workspace header with visible cloud status and save controls, dashboard workflow shortcuts, status labels and shared typography, surfaces, forms, tables and responsive spacing. Existing page names, IDs, calculation and validation code, vendor and billing records, private cloud authentication and landing page preserved. No database schema changes. Cloud staging only; browser acceptance still required.
