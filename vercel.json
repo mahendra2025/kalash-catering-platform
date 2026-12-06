@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "node --test tests/*.test.js && mkdir -p public && cp index.html public/index.html",
+  "buildCommand": "node --test tests/*.test.js && mkdir -p public && cp index.html public/index.html && cp index.html public/cloud.html",
   "outputDirectory": "public",
   "functions": {
     "api/*.js": {

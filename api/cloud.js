@@ -1,0 +1,36 @@
+'use strict';
+const {sameOrigin,send}=require('../lib/menucost');
+const {MAX,config,token,sessionCookie,validSnapshot,validVersion,call,workspace,writeWorkspace}=require('../lib/cloud');
+module.exports=async(req,res)=>{
+ const c=config();if(!c)return send(res,503,{error:'Cloud database is not configured. The separate Kalash project must be connected.',configured:false});
+ if(!sameOrigin(req,req.method==='POST'))return send(res,403,{error:'Same-origin request required'});
+ try{
+  if(req.method==='GET'){
+   const t=token(req);if(!t)return send(res,401,{error:'Sign in required',configured:true});
+   const r=await workspace(c,t);if(r.status===401)return send(res,401,{error:'Session expired'});
+   if(r.status!==200)return send(res,503,{error:'Cloud workspace unavailable'});
+   if(!Array.isArray(r.data)||r.data.length!==1)return send(res,403,{error:'This account has no provisioned Kalash workspace'});
+   return send(res,200,{workspace:r.data[0]});
+  }
+  if(req.method!=='POST')return send(res,405,{error:'GET or POST required'});
+  if(!String(req.headers['content-type']||'').startsWith('application/json'))return send(res,415,{error:'JSON required'});
+  if(Number(req.headers['content-length']||0)>MAX+20000)return send(res,413,{error:'Workspace too large'});
+  let b;try{const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body);if(!raw||Buffer.byteLength(raw)>MAX+20000)throw Error();b=JSON.parse(raw)}catch{return send(res,400,{error:'Invalid request'})}
+  if(!b||typeof b!=='object')return send(res,400,{error:'Invalid request'});
+  if(b.action==='logout'){res.setHeader('Set-Cookie',sessionCookie('',0));return send(res,200,{ok:true})}
+  if(b.action==='login'){
+   if(typeof b.email!=='string'||b.email.length>254||typeof b.password!=='string'||b.password.length>256||!b.email.includes('@')||!b.password)return send(res,400,{error:'Enter account email and password'});
+   const a=await call(c,'/auth/v1/token?grant_type=password',{method:'POST',body:{email:b.email,password:b.password}});
+   const t=a.data?.access_token;if(a.status!==200||typeof t!=='string'||t.length>3800||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t))return send(res,a.status===429?429:401,{error:'Sign in failed'});
+   const r=await workspace(c,t);if(r.status!==200||!Array.isArray(r.data)||r.data.length!==1)return send(res,403,{error:'No authorized Kalash workspace for this account'});
+   res.setHeader('Set-Cookie',sessionCookie(t,Number(a.data.expires_in)||3600));return send(res,200,{workspace:r.data[0]});
+  }
+  const t=token(req);if(!t)return send(res,401,{error:'Sign in required'});
+  if(b.action!=='save'||!validVersion(b.revision)||!validSnapshot(b.data))return send(res,400,{error:'Invalid workspace or revision'});
+  const r=await writeWorkspace(c,t,b.revision,b.data);
+  if(r.status===401)return send(res,401,{error:'Session expired; export a backup before signing in again'});
+  if(r.status!==200)return send(res,503,{error:'Cloud save failed'});
+  if(!Array.isArray(r.data)||r.data.length!==1)return send(res,409,{error:'Cloud workspace changed on another device. Export your draft before reloading.'});
+  return send(res,200,{revision:r.data[0].revision,updated_at:r.data[0].updated_at});
+ }catch{return send(res,503,{error:'Cloud service unavailable'})}
+};
