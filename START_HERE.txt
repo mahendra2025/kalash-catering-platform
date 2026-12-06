@@ -1,0 +1,24 @@
+KALASH CATERERS × MENUCOST | LIVE API DEMO
+
+1. Download or clone this testing branch into a folder on your Mac.
+   In Terminal, run chmod +x 'Open Kalash.command' in that folder before using the launcher.
+2. Double-click Open Kalash.command. Python 3 and internet are required.
+   If macOS blocks the launcher, open Terminal, type "python3 " (with a space),
+   drag server.py into Terminal, and press Return.
+3. Your browser opens http://127.0.0.1:8765/ . Keep Terminal open.
+4. Click Open sample demo. Menu Studio loads the live MenuCost catalogue.
+5. Edit dishes and choose Save & calculate costing. The API returns dish rates
+   and grocery estimates. Fill any missing dish rates and event expenses.
+6. Save & review quotation, approve the selling price, and print or copy.
+   Refresh the API estimate if it expires (24 hours) or the menu/guest count changes.
+
+The demo stores business data locally in the browser. It has demo login, not secure
+cloud authentication. Use fictional enquiries only. No customer identity, mobile,
+venue, date, margin or operating expense is sent to MenuCost. Only matched dish
+names, categories, a generic meal type and guest count are forwarded to the
+existing public costing service. Unmatched dishes require manual rates. No sample
+prices substitute for API errors. Estimates use the current shared catalog, not
+verified kitchen results or Kalash-specific supplier rates. Quotation approval is
+local; no message is sent automatically.
+
+Your live MenuCost website, database and original HTML are unchanged.
