@@ -1,0 +1,2 @@
+# Event Planning Equipment
+Existing Equipment tab: checklist library, category filters, quantities and vendor requirement edit, packing/loading and return reconciliation, reusable vs consumable, printable packing sheet. No assumed quantities. Source packaging remains linked to saved costing. No inventory or financial mutation. Data is browser-local. Shared scope avoids duplicated equipment across functions. A changed source resets visible tracking pending review; saved record remains in export until resaved.
