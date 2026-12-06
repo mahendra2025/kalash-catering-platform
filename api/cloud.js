@@ -26,6 +26,12 @@ module.exports=async(req,res)=>{
    res.setHeader('Set-Cookie',sessionCookie(t,Number(a.data.expires_in)||3600));return send(res,200,{workspace:r.data[0]});
   }
   const t=token(req);if(!t)return send(res,401,{error:'Sign in required'});
+  if(b.action==='sync'){
+   const r=await call(c,'/rest/v1/rpc/kalash_sync_enquiries',{method:'POST',auth:t,body:{}});
+   if(r.status===401)return send(res,401,{error:'Session expired; sign in again'});
+   if(r.status!==200||!r.data?.workspace||!validVersion(r.data.workspace.revision)||!validSnapshot(r.data.workspace.data))return send(res,503,{error:'Unable to sync website enquiries. Retry refresh.'});
+   return send(res,200,r.data);
+  }
   if(b.action!=='save'||!validVersion(b.revision)||!validSnapshot(b.data))return send(res,400,{error:'Invalid workspace or revision'});
   const r=await writeWorkspace(c,t,b.revision,b.data);
   if(r.status===401)return send(res,401,{error:'Session expired; export a backup before signing in again'});

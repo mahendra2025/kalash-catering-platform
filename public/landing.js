@@ -12,5 +12,25 @@ async function loadCatalogue(){if(loading)return;loading=true;ready=false;$('ret
 $('retryCatalog').onclick=loadCatalogue;$('dishSearch').oninput=()=>{page=1;renderDishes()};$('dishCategory').onchange=()=>{page=1;renderDishes()};$('viewSelected').onclick=()=>{selectedOnly=!selectedOnly;page=1;if(selectedOnly){$('dishCategory').value='';$('dishSearch').value=''}renderDishes()};$('clearDishes').onclick=()=>{selected.clear();selectedOnly=false;page=1;renderDishes()};$('prevPage').onclick=()=>{page--;renderDishes()};$('nextPage').onclick=()=>{page++;renderDishes()};
 function applyProfile(){const p=K.profile(localStorage);if(p.brand)$('brand').textContent=p.brand;if(p.tagline)$('tagline').textContent=p.tagline;if(p.about)$('about').textContent=p.about}
 applyProfile();window.addEventListener('storage',e=>{if(e.key===K.PROFILE)applyProfile()});loadCatalogue();
-form.onsubmit=e=>{e.preventDefault();$('error').hidden=true;$('result').hidden=true;if(!form.reportValidity())return;try{const f=new FormData(form);if(!f.get('consent'))throw Error('Demo consent required');const id=crypto.randomUUID(),input=Object.fromEntries(f);input.selectedDishes=[...selected];const enquiry=K.create(input,id,new Date(),K.indiaDate(),ready?catalogue:[]);K.save(localStorage,enquiry);last=enquiry;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+' · '+enquiry.pax+' guests · '+enquiry.selectedDishes.length+' dishes';$('result').hidden=false;form.reset();$('date').min=K.indiaDate();selected.clear();selectedOnly=false;page=1;if(ready)renderDishes()}catch(err){$('error').textContent=err.message||'Unable to save enquiry';$('error').hidden=false}};
+let pending=null;
+form.onsubmit=async e=>{
+ e.preventDefault();$('error').hidden=true;$('result').hidden=true;if(!form.reportValidity()||$('submitEnquiry').disabled)return;
+ const button=$('submitEnquiry');let q;
+ try{
+  const f=new FormData(form);if(!f.get('consent'))throw Error('Test consent required');if(f.get('website'))throw Error('Invalid form submission');
+  const input=Object.fromEntries(f);input.selectedDishes=[...selected];const fingerprint=JSON.stringify(input);
+  if(!pending||pending.fingerprint!==fingerprint)pending={fingerprint,id:crypto.randomUUID()};
+  const id=pending.id;q=K.create(input,id,new Date(),K.indiaDate(),ready?catalogue:[]);
+  const payload={id:q.id,name:q.name,mobile:q.mobile,type:q.type,date:q.date,pax:q.pax,venue:q.venue,food:q.food,notes:q.notes,selectedDishes:q.selectedDishes,consent:true,website:''};
+  button.disabled=true;button.textContent='Sending…';form.inert=true;
+  const r=await fetch('/api/enquiry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)});
+  const v=await r.json();if(!r.ok||!v.ok||v.id!==id)throw Error(v.error||'Cloud submission failed. Retry without changing details.');
+  last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes';
+  $('result').hidden=false;form.reset();$('date').min=K.indiaDate();selected.clear();selectedOnly=false;page=1;if(ready)renderDishes();
+ }catch(err){$('error').textContent=err.message||'Unable to send enquiry. Retry with the same details.';$('error').hidden=false}
+ finally{button.disabled=false;button.textContent='Send test enquiry';form.inert=false}
+};
+try{
+ const old=K.readQueue(localStorage);if(old.length){$('oldEnquiries').hidden=false;$('oldEnquiries').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(K.readQueue(localStorage),null,2)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='kalash-previous-browser-enquiries.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}}
+}catch{}
 $('download').onclick=()=>{if(!last)return;const url=URL.createObjectURL(new Blob([JSON.stringify([last],null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='kalash-test-enquiry-'+last.id.slice(0,8)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
