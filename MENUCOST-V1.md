@@ -1,0 +1,2 @@
+# Central MenuCost integration
+Cloud owner workspace saves profile.marketCity (default Silvassa). Settings > Default Market City. Server derives city from authenticated persisted workspace and rejects mismatched requests. Cached costing snapshots include city; old demo retains legacy default-rate endpoints. Configure MENUCOST_MASTER_API_KEY and MENUCOST_ANON_KEY server-side only. Reuse same master key across independent catering backends. City rates use same-day published rates, otherwise default.

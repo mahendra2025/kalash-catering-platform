@@ -1,5 +1,6 @@
 'use strict';
 const {sameOrigin,send}=require('../lib/menucost');
+const {marketCity,central,CITIES}=require('../lib/menucost-v1');
 const {MAX,config,token,sessionCookie,validSnapshot,validVersion,call,workspace,writeWorkspace}=require('../lib/cloud');
 module.exports=async(req,res)=>{
  const c=config();if(!c)return send(res,503,{error:'Cloud database is not configured. The separate Kalash project must be connected.',configured:false});
@@ -26,13 +27,20 @@ module.exports=async(req,res)=>{
    res.setHeader('Set-Cookie',sessionCookie(t,Number(a.data.expires_in)||3600));return send(res,200,{workspace:r.data[0]});
   }
   const t=token(req);if(!t)return send(res,401,{error:'Sign in required'});
+  if(b.action==='menucost-catalog'||b.action==='menucost-cost'){
+   const r=await workspace(c,t);if(r.status===401)return send(res,401,{error:'Session expired'});
+   if(r.status!==200||!Array.isArray(r.data)||r.data.length!==1)return send(res,403,{error:'Authorized workspace required'});
+   const city=marketCity(r.data[0].data?.profile);
+   if(b.action==='menucost-cost'&&b.city!==city)return send(res,409,{error:'Save your market city to cloud before calculating.'});
+   const result=await central(b.action==='menucost-catalog'?'dishes':'costing',b.payload,city);return send(res,result.status,result.data);
+  }
   if(b.action==='sync'){
    const r=await call(c,'/rest/v1/rpc/kalash_sync_enquiries',{method:'POST',auth:t,body:{}});
    if(r.status===401)return send(res,401,{error:'Session expired; sign in again'});
    if(r.status!==200||!r.data?.workspace||!validVersion(r.data.workspace.revision)||!validSnapshot(r.data.workspace.data))return send(res,503,{error:'Unable to sync website enquiries. Retry refresh.'});
    return send(res,200,r.data);
   }
-  if(b.action!=='save'||!validVersion(b.revision)||!validSnapshot(b.data))return send(res,400,{error:'Invalid workspace or revision'});
+  if(b.action!=='save'||!validVersion(b.revision)||!validSnapshot(b.data)||b.data.profile.marketCity!==undefined&&!CITIES.includes(b.data.profile.marketCity))return send(res,400,{error:'Invalid workspace or revision'});
   const r=await writeWorkspace(c,t,b.revision,b.data);
   if(r.status===401)return send(res,401,{error:'Session expired; export a backup before signing in again'});
   if(r.status!==200)return send(res,503,{error:'Cloud save failed'});
