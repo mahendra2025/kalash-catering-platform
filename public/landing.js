@@ -12,6 +12,54 @@ async function loadCatalogue(){if(loading)return;loading=true;ready=false;$('ret
 $('retryCatalog').onclick=loadCatalogue;$('dishSearch').oninput=()=>{page=1;renderDishes()};$('dishCategory').onchange=()=>{page=1;renderDishes()};$('viewSelected').onclick=()=>{selectedOnly=!selectedOnly;page=1;if(selectedOnly){$('dishCategory').value='';$('dishSearch').value=''}renderDishes()};$('clearDishes').onclick=()=>{selected.clear();selectedOnly=false;page=1;renderDishes()};$('prevPage').onclick=()=>{page--;renderDishes()};$('nextPage').onclick=()=>{page++;renderDishes()};
 function applyProfile(){const p=K.profile(localStorage);if(p.brand)$('brand').textContent=p.brand;if(p.tagline)$('tagline').textContent=p.tagline;if(p.about)$('about').textContent=p.about}
 applyProfile();window.addEventListener('storage',e=>{if(e.key===K.PROFILE)applyProfile()});loadCatalogue();
+function whatsappMessage(q) {
+ const menu = q.selectedDishes.length
+  ? q.selectedDishes.map(dish => '• ' + dish).join('\n')
+  : 'Please suggest a menu for my event.';
+ return [
+  'Hello Kalash Caterers, please share a quote.',
+  'Enquiry: ' + q.id.slice(0,8).toUpperCase(),
+  'Name: ' + q.name, 'Phone: ' + q.mobile,
+  'Event: ' + q.type, 'Date: ' + q.date, 'Guests: ' + q.pax,
+  q.venue && 'Venue: ' + q.venue, 'Food: ' + q.food,
+  q.notes && 'Notes: ' + q.notes, 'Menu:\n' + menu
+ ].filter(Boolean).join('\n');
+}
+const whatsappButton = document.createElement('button');
+whatsappButton.type = 'submit';
+whatsappButton.textContent = 'Save & open WhatsApp';
+whatsappButton.style.background = '#126346';
+const hint = document.createElement('p');
+hint.textContent = 'Review your event and menu in WhatsApp, then tap Send to share with Kalash.';
+$('submitEnquiry').after(' ', whatsappButton, hint);
+
+const chat = document.createElement('a');
+chat.className = 'btn';
+chat.textContent = 'Open WhatsApp';
+chat.rel = 'noreferrer';
+const draft = document.createElement('textarea');
+draft.readOnly = true;
+draft.rows = 6;
+draft.setAttribute('aria-label', 'WhatsApp message');
+draft.onclick = () => draft.select();
+const instructions = document.createElement('p');
+$('ref').after(instructions, draft, chat);
+
+function prepareChat(q, openChat) {
+ const message = whatsappMessage(q);
+ const url = new URL('https://wa.me/917357301137');
+ url.searchParams.set('text', message);
+ // Long encoded menus can exceed the URL limit on mobile browsers.
+ const longMenu = url.href.length > 2000;
+ draft.hidden = !longMenu;
+ draft.value = message;
+ instructions.textContent = longMenu
+  ? 'Long menu? Copy the full message below, open WhatsApp, paste and tap Send.'
+  : 'Tap Send in WhatsApp to share your event and menu with Kalash.';
+ if (longMenu) url.search = '';
+ chat.href = url.href;
+ if (openChat && !longMenu) chat.click();
+}
 let pending=null;
 form.onsubmit=async e=>{
  e.preventDefault();$('error').hidden=true;$('result').hidden=true;if(!form.reportValidity()||$('submitEnquiry').disabled)return;
@@ -27,6 +75,8 @@ form.onsubmit=async e=>{
   const v=await r.json();if(!r.ok||!v.ok||v.id!==id)throw Error(v.error||'Cloud submission failed. Retry without changing details.');
   last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes';
   $('result').hidden=false;form.reset();$('date').min=K.indiaDate();selected.clear();selectedOnly=false;page=1;if(ready)renderDishes();
+  form.inert = false;
+  prepareChat(q, e.submitter === whatsappButton);
  }catch(err){$('error').textContent=err.message||'Unable to send enquiry. Retry with the same details.';$('error').hidden=false}
  finally{button.disabled=false;button.textContent='Send test enquiry';form.inert=false}
 };
