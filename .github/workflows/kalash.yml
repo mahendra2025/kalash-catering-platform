@@ -1,0 +1,54 @@
+name: Test and deploy Kalash
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kalash-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERCEL_ORG_ID: team_K5pozp3c0xaoZj4mtahY6boU
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check owner and customer code
+        run: |
+          node --test tests/*.test.js
+          for file in customer-site/{api,lib,public}/*.js; do node --check "$file"; done
+      - name: Check deployment access
+        id: access
+        env:
+          TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::Tests only. Add VERCEL_TOKEN to repository secrets and rerun this workflow."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy protected owner preview
+        if: steps.access.outputs.ready == 'true'
+        env:
+          VERCEL_PROJECT_ID: prj_h61jFMjpwXVFULxnyo8fQUmLAytu
+          TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@69.10.0 deploy --yes --token "$TOKEN"
+      - name: Publish customer site
+        if: steps.access.outputs.ready == 'true'
+        working-directory: customer-site
+        env:
+          VERCEL_PROJECT_ID: prj_ktwq6daEM7dPdZSuR1QFaTaDFStn
+          TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
