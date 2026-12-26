@@ -51,10 +51,11 @@ jobs:
         env:
           TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          project=$(curl --fail --silent --show-error \
+          projects=$(curl --fail --silent --show-error \
             -H "Authorization: Bearer $TOKEN" \
-            "https://api.vercel.com/v9/projects/kalash-caterers-menu?teamId=$VERCEL_ORG_ID")
+            "https://api.vercel.com/v10/projects?slug=mahendras-projects-bcc52b4a&search=kalash-caterers-menu&limit=100")
           export VERCEL_PROJECT_ID
           VERCEL_PROJECT_ID=$(jq -er --arg team "$VERCEL_ORG_ID" \
-            'select(.name == "kalash-caterers-menu" and .accountId == $team) | .id' <<< "$project")
+            '[.projects[] | select(.name == "kalash-caterers-menu" and .accountId == $team)]
+             | if length == 1 then .[0].id else error("Customer project not visible to this token in the Kalash team") end' <<< "$projects")
           npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
