@@ -535,6 +535,86 @@ async function estimateEnquiries(workspace, leads) {
  if (failed) notify('Automatic costing unavailable for ' + failed + ' enquiries. Select Cost menu to retry.');
 }
 
+function customerQuote(x){
+ if(isMulti(x))return multiApproved(x)?multiQuoteText(x):null;
+ return currentApproval(x)?demoQuoteText(x):null;
+}
+function syncShares(snapshot){
+ for(const x of snapshot.leads){
+  if(!x.clientShare)continue;
+  const s=x.clientShare;
+  // A link is for one approved quote only. Never repurpose a link for another client.
+  if(s.until<=Date.now()||s.phone!==x.mobile||s.quote!==customerQuote(x)){
+   delete x.clientShare;
+   continue;
+  }
+  s.balance=billingFinance(x).balance;
+ }
+}
+function shareActions(x,actions){
+ const share=x.clientShare;
+ const active=share&&share.until>Date.now()&&share.phone===x.mobile&&share.quote===customerQuote(x);
+ const button=(label,run)=>{
+  const b=document.createElement('button');
+  b.type='button'; b.textContent=label;
+  b.onclick=async()=>{
+   if(cloudBlocked||cloudBusy||cloudSaving)return notify('Wait for cloud sync first.');
+   b.disabled=true;
+   try{
+    if(cloudDirty&&!await flushCloudSave(true))return;
+    if(!db.leads.includes(x)||x.clientShare!==share||active&&(share.until<=Date.now()||share.quote!==customerQuote(x)||x.mobile!==share.phone))return notify('Reopen the current quotation.');
+    await run();
+   }catch(e){notify(e.message||'Please retry.')}finally{b.disabled=false}
+  };
+  actions.append(b);
+ };
+ async function persist(value){
+  if(value)x.clientShare=value;else delete x.clientShare;
+  if(save()&&await flushCloudSave(true)){render();notify(value?'Private link ready':'Link revoked')}
+  else notify('Cloud save pending. Check sync before sharing.');
+ }
+ if(share)button('Revoke private link',()=>persist(null));
+ if(!customerQuote(x)||x.status==='Cancelled')return;
+ if(!active){
+  button('Create private PDF & tracking link',()=>{
+   const quote=customerQuote(x);
+   if(!quote||quote.length>48000)return notify('Check the approved quote and its length.');
+   if(!confirm('Share this quote, booking status and confirmed balance with anyone holding the link for 30 days?'))return;
+   const key=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
+   return persist({key,phone:x.mobile,quote,until:Date.now()+30*86400000,balance:billingFinance(x).balance});
+  });
+  return;
+ }
+ const url='https://kalash-caterers-menu.vercel.app/track.html#'+share.key;
+ button('Copy private link',async()=>{await navigator.clipboard.writeText(url);notify('Private link copied')});
+ button('View quote & PDF',()=>window.open(url,'_blank','noopener,noreferrer'));
+ const digits=String(x.mobile||'').replace(/\D/g,'').replace(/^(?:0|91)?([6-9]\d{9})$/,'91$1');
+ if(!/^91[6-9]\d{9}$/.test(digits))return;
+ const confirmed=x.status==='Confirmed';
+ const message=(label,text)=>button(label,()=>window.open('https://wa.me/'+digits+'?text='+encodeURIComponent(db.profile.brand+'\n'+text+'\n'+url),'_blank','noopener,noreferrer'));
+ message(confirmed?'WhatsApp booking confirmation':'WhatsApp PDF link',confirmed?'Your booking is confirmed. View your event and quotation.':'Your quotation is ready. View or download the PDF.');
+ if(!confirmed){
+  button(share.confirmTo?'Disable automatic confirmation':'Enable automatic confirmation',async()=>{
+   if(!share.confirmTo){
+    const {ready}=await cloudRequest('sender');
+    if(!ready)return notify('WhatsApp Business sender is not configured. Use manual WhatsApp.');
+    if(!confirm('Has this customer opted in to a WhatsApp confirmation at '+digits+' when you confirm this booking?'))return;
+   }
+   return persist({...share,confirmTo:share.confirmTo?null:digits});
+  });
+ }else{
+  const balance=billingFinance(x).balance;
+  if(Number.isSafeInteger(balance)&&balance>0){
+   message('WhatsApp balance reminder','Outstanding balance: '+billingRs(balance)+'. Please ignore if already paid.');
+   button('Send reminder via Business API',async()=>{
+    if(!confirm('Send one payment reminder for '+billingRs(balance)+' to opted-in customer '+digits+'?'))return;
+    await cloudRequest('remind',{id:x.id,revision:cloudRevision,key:share.key});
+    notify('WhatsApp accepted the reminder. Delivery is pending.');
+   });
+  }
+ }
+}
+
 function quotationActions(x, copyButton) {
  const multi = isMulti(x);
  const approved = () => multi ? multiApproved(x) : currentApproval(x);
@@ -551,6 +631,7 @@ function quotationActions(x, copyButton) {
   };
   actions.append(button);
  };
+ if (cloudMode) shareActions(x,actions);
  if (!approved()) return;
  add('Open customer WhatsApp', () => {
   const digits = String(x.mobile || '').replace(/\D/g, '');
@@ -1977,7 +2058,15 @@ async function flushCloudSave(manual=false){
  clearCloudTimer();if(!cloudMode||cloudRevision===null||!cloudDirty||cloudBusy||cloudSaving||cloudBlocked)return false;
  if(navigator.onLine===false){cloudStatus();if(manual)notify('Offline. Keep this tab open or export a draft.');return false}
  const generation=cloudGeneration,revision=cloudRevision;cloudSaving=true;cloudError='';cloudStatus();let ok=false;
- try{const snapshot=JSON.parse(JSON.stringify(db));const r=await cloudRequest('save',{revision,data:snapshot});if(!Number.isSafeInteger(r.revision)||r.revision<=revision)throw Error('Invalid cloud save acknowledgement');cloudRevision=r.revision;cloudDirty=cloudGeneration!==generation;cloudRetry=0;ok=true;if(manual&&!cloudDirty)notify('Cloud sync confirmed')}
+ try{const snapshot=JSON.parse(JSON.stringify(db));syncShares(snapshot);const r=await cloudRequest('save',{revision,data:snapshot});if(!Number.isSafeInteger(r.revision)||r.revision<=revision)throw Error('Invalid cloud save acknowledgement');if(r.whatsapp)notify(r.whatsapp);
+ if(cloudGeneration===generation){
+  for(const [i,x] of db.leads.entries()){
+   if(!x.clientShare)continue;
+   if(!snapshot.leads[i].clientShare)delete x.clientShare;
+   else x.clientShare.balance=snapshot.leads[i].clientShare.balance;
+  }
+ }
+ cloudRevision=r.revision;cloudDirty=cloudGeneration!==generation;cloudRetry=0;ok=true;if(manual&&!cloudDirty)notify('Cloud sync confirmed')}
  catch(e){cloudDirty=true;cloudError=e.message||'Cloud sync failed';cloudBlocked=e.status===409;cloudRetry++;if(cloudBlocked)notify('Cloud changed on another device. Export your draft before reloading.');else if(manual||cloudRetry===1)notify('Cloud sync failed — your draft is still open. '+cloudError)}
  finally{cloudSaving=false;cloudStatus();if(cloudDirty&&!cloudBlocked){if(ok)queueCloudSave(300);else if(cloudRetry<=3)queueCloudSave([5000,15000,30000][cloudRetry-1])}}
  return ok&&!cloudDirty
