@@ -51,11 +51,13 @@ jobs:
         env:
           TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          projects=$(curl --fail --silent --show-error \
+          alias_info=$(curl --fail --silent --show-error \
             -H "Authorization: Bearer $TOKEN" \
-            "https://api.vercel.com/v10/projects?slug=mahendras-projects-bcc52b4a&search=kalash-caterers-menu&limit=100")
+            "https://api.vercel.com/v4/aliases/kalash-caterers-menu.vercel.app?teamId=$VERCEL_ORG_ID")
           export VERCEL_PROJECT_ID
-          VERCEL_PROJECT_ID=$(jq -er --arg team "$VERCEL_ORG_ID" \
-            '[.projects[] | select(.name == "kalash-caterers-menu" and .accountId == $team)]
-             | if length == 1 then .[0].id else error("Customer project not visible to this token in the Kalash team") end' <<< "$projects")
+          VERCEL_PROJECT_ID=$(jq -er 'select(.alias == "kalash-caterers-menu.vercel.app") | .projectId' <<< "$alias_info")
+          if [[ "$VERCEL_PROJECT_ID" != "prj_ktwq6daEM7dPdZSuR1QFaTaDFStn" ]]; then
+            echo "::error::Customer domain maps to a different project. Verify project settings."
+            exit 1
+          fi
           npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
