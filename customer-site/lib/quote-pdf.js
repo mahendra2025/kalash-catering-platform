@@ -1,15 +1,10 @@
 'use strict';
-const PDFDocument=require('pdfkit');
-const fonts={
-  latin:require('path').join(process.cwd(),'fonts/noto-sans-latin-400-normal.ttf'),
-  hindi:require('path').join(process.cwd(),'fonts/noto-sans-devanagari-devanagari-400-normal.ttf'),
-  gujarati:require('path').join(process.cwd(),'fonts/noto-sans-gujarati-gujarati-400-normal.ttf')
-};
+const {PDFDocument,fonts}=require('./pdf-engine.cjs');
 module.exports=quote=>new Promise((resolve,reject)=>{
   const doc=new PDFDocument({size:'A4',margin:48,font:null,info:{Title:'Catering quotation'}});
   const chunks=[];
   doc.on('data',part=>chunks.push(part)).on('end',()=>resolve(Buffer.concat(chunks))).on('error',reject);
-  for(const [name,file] of Object.entries(fonts))doc.registerFont(name,file);
+  for(const [name,file] of Object.entries(fonts))doc.registerFont(name,Buffer.from(file,"base64"));
   const green='#154839';
   let page=0;
   function header(){
