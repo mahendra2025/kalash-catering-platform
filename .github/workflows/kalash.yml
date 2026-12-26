@@ -49,6 +49,12 @@ jobs:
         if: steps.access.outputs.ready == 'true'
         working-directory: customer-site
         env:
-          VERCEL_PROJECT_ID: prj_ktwq6daEM7dPdZSuR1QFaTaDFStn
           TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
+        run: |
+          project=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://api.vercel.com/v9/projects/kalash-caterers-menu?teamId=$VERCEL_ORG_ID")
+          export VERCEL_PROJECT_ID
+          VERCEL_PROJECT_ID=$(jq -er --arg team "$VERCEL_ORG_ID" \
+            'select(.name == "kalash-caterers-menu" and .accountId == $team) | .id' <<< "$project")
+          npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
