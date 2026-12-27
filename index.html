@@ -1821,7 +1821,7 @@ const OPS_DEPTS=['Menu Assignment','Grocery','Manpower','Dress & Uniform','Equip
 const OPS_STATUS=['Pending','Assigned','In progress','Ready','Completed'];
 const OPS_UNITS=['pc','kg','L','pack','roll','box','bundle','person','set','trip','vehicle','other'];
 function opsFunctions(x){
- if(isMulti(x))return multiFunctions(x).map(f=>({id:f.id,date:f.date,name:f.name,pax:Number(f.pax),event:multiFunctionEvent(f),packRows:f.packRows||[]}));
+ if(isMulti(x))return multiFunctions(x).map(f=>({id:f.id,date:f.date,name:f.name,timing:f.timing,pax:Number(f.pax),event:multiFunctionEvent(f),packRows:f.packRows||[]}));
  return [{id:'single',date:x.date||'',name:x.work?.function||x.type||'Event',pax:Number(x.pax),event:x,packRows:[]}];
 }
 function opsScope(f){return {scope:'fn:'+f.id,date:f.date,fn:f.name}}
@@ -2029,6 +2029,78 @@ function opsScopes(source,manual=[]){
  return [...options.values()]
 }
 function opsOrphans(rows,records){const ids=new Set(rows.map(r=>r.id));return Object.keys(records).filter(id=>!ids.has(id))}
+function opsPlanText(brand,event,department,rows,records,functions){
+ const lines=[brand+' | '+department,[event.type,event.date,event.venue].filter(Boolean).join(' · ')];
+ if(functions.length===1)lines.push(functions[0].pax+' guests');
+ if(department==='Grocery')lines.push('Estimated quantities. Verify before purchasing.');
+ const groups=new Map();
+ for(const r of rows){
+  const f=functions.find(f=>'fn:'+f.id===r.scope);
+  const heading=[r.date,r.fn,f?.timing||f?.event?.work?.timing,functions.length>1&&f?f.pax+' guests':''].filter(Boolean).join(' · ');
+  if(!groups.has(heading))groups.set(heading,[]);
+  const v=opsRecord(r,records[r.id]),remaining=opsRemaining(r,records[r.id]);
+  const parts=[r.item];
+  if(r.qty!=null)parts.push(Number(Number(r.qty).toFixed(3))+' '+r.unit);
+  if(remaining!==null&&remaining<r.qty)parts.push('Remaining '+remaining+' '+r.unit);
+  if(v.owner)parts.push(v.owner);
+  if(v.report)parts.push('Report '+v.report);
+  parts.push(v.status);
+  groups.get(heading).push('• '+parts.join(' · '));
+ }
+ for(const [heading,items] of groups)lines.push('',heading,...items);
+ return lines.concat('','Please confirm availability and timing.').join('\n');
+}
+function opsSharePlan(x,label,rows,state,source){
+ if(!rows.length)return notify('No saved tasks in this view. Add items or change filters.');
+ const vendors=vendorStore(db).vendors;
+ const teams=new Map();
+ for(const row of rows){
+  const v=opsRecord(row,state.records[row.id]);
+  const vendor=vendors.find(a=>a.id===v.vendorId&&!a.archived);
+  if(!vendor&&!v.owner)continue;
+  const key=vendor?'vendor:'+vendor.id:'owner:'+v.owner;
+  if(!teams.has(key))teams.set(key,{name:vendor?.name||v.owner,phone:vendor?.phone||'',rows:[]});
+  teams.get(key).rows.push(row);
+ }
+ const groups=[{name:'All visible tasks',rows,phone:''},...teams.values()];
+ const dialog=document.createElement('dialog');
+ dialog.className='estimate-review';
+ dialog.setAttribute('aria-label','WhatsApp event plan');
+ dialog.innerHTML='<div class="toolbar"><strong>WhatsApp · Team plan</strong><button type="button" class="secondary" data-close>Close</button></div><h2>'+esc(label)+'</h2><p>Saved tasks from the current filters, across all pages. Review before sharing.</p>'+
+ '<label>Tasks<select>'+groups.map((g,i)=>'<option value="'+i+'">'+esc(g.name)+' ('+g.rows.length+')</option>').join('')+'</select></label>'+
+ '<label>WhatsApp number (optional)<input type="tel" placeholder="Leave blank to choose a chat or group" maxlength="30"></label>'+
+ '<label>Message preview<textarea rows="10" readonly></textarea></label><p role="status"></p>'+
+ '<div class="toolbar"><button type="button" class="secondary" data-copy>Copy plan</button><button type="button" data-open>Open WhatsApp</button></div>';
+ document.body.append(dialog);
+ const el=s=>dialog.querySelector(s),team=el('select'),phone=el('input'),preview=el('textarea'),status=el('[role=status]');
+ function refresh(){
+  const g=groups[Number(team.value)];
+  phone.value=g.phone;
+  preview.value=opsPlanText(db.profile.brand,x,label,g.rows,state.records,source.functions);
+  status.textContent=(source.issues.length?'Planning warnings exist. Check quantities and assignments. ':'')+'Select the right chat and tap Send in WhatsApp.';
+ }
+ team.onchange=refresh;
+ el('[data-close]').onclick=()=>dialog.close();
+ dialog.onclose=()=>dialog.remove();
+ el('[data-copy]').onclick=async()=>{
+  try{await navigator.clipboard.writeText(preview.value);status.textContent='Copied. Paste in the team chat.'}
+  catch{preview.focus();preview.select();status.textContent='Copy the selected plan and paste into WhatsApp.'}
+ };
+ el('[data-open]').onclick=()=>{
+  if(!db.leads.includes(x)||x.status!=='Confirmed'||(cloudMode&&(cloudBusy||cloudDirty||cloudSaving||cloudBlocked))){
+   status.textContent='Check the confirmed booking and wait for sync before sharing.';return;
+  }
+  const raw=phone.value.trim(),digits=raw.replace(/[()\s-]/g,'');
+  const n=digits.replace(/^(?:0|\+?91)?([6-9]\d{9})$/,'91$1');
+  if(raw&&!/^91[6-9]\d{9}$/.test(n)){status.textContent='Enter an Indian mobile number or leave blank to choose a chat.';return}
+  const url='https://wa.me/'+n+'?text='+encodeURIComponent(preview.value);
+  if(url.length>2000){
+   status.textContent='This plan is too long for a link. Use Copy plan and paste it into WhatsApp, or narrow the filters.';return;
+  }
+  window.open(url,'_blank','noopener,noreferrer');
+ };
+ refresh();dialog.showModal();
+}
 function renderEventOperations(panel,x){
  const w=x.work||(x.work={}),source=opsPlanSource(x);let state=structuredClone(opsState(x));
  const allRows=()=>[...opsMaterialRows(source.rows,state),...state.manual],scopes=()=>opsScopes(source,state.manual);
@@ -2036,7 +2108,7 @@ function renderEventOperations(panel,x){
  const materialView=()=>dept==='Equipment'||dept==='Dress & Uniform',viewLabel=()=>disposableView?'Disposables':dept,viewCats=()=>opsMaterialCategories(dept,disposableView),displayRows=()=>materialDisplayRows(allRows(),dept,disposableView,scope,scopes());
  const labels={'Menu Assignment':{owner:'Chef / station vendor',done:'Assigned qty'},'Grocery':{owner:'Supplier',done:'Purchased qty'},'Manpower':{owner:'Contractor / team lead',done:'Confirmed staff'},'Dress & Uniform':{owner:'Uniform in-charge',done:'Issued sets'},'Equipment':{owner:'Store / rental vendor',done:'Packed / arranged qty'},'Transport':{owner:'Driver / transporter',done:'Confirmed qty'}};
  panel.classList.add('event-ops-v2');
- panel.innerHTML='<header class="eov-head"><div><div class="demo-steps">EVENT EXECUTION</div><h2>Event planning</h2><p>Menu, people, materials and transport in one workspace.</p></div><details class="eov-actions"><summary>Actions</summary><div class="demo-action"><button type="button" id="opsMenu" class="secondary">Menu Studio</button><button type="button" id="opsCost" class="secondary">Menu Costing</button><button type="button" id="opsExport" class="secondary">Export JSON</button><button type="button" id="opsPrint" class="secondary">Print / PDF</button><button type="button" id="opsCopy" class="secondary">Copy department list</button></div></details></header><div id="opsOverview"></div><div id="opsWarning"></div><div id="opsTabs" class="ops-tabs"></div><div class="eov-filters"><label>Function<select id="opsScope"></select></label><label>Search<input id="opsSearch" placeholder="Item / role"></label><label>View<select id="opsAttention"><option>All</option><option>Needs action</option><option>Ready / planned</option></select></label></div><div id="opsSummary"></div><div id="equipTools" hidden></div><div class="eov-toolbar"><button type="button" id="opsAdd" class="secondary">+ Custom item</button><span id="opsPage" class="demo-help"></span><button type="button" class="secondary" id="opsPrev" aria-label="Previous page">‹</button><button type="button" class="secondary" id="opsNext" aria-label="Next page">›</button></div><div id="opsRows" class="tablewrap"></div><div id="opsEditor"></div><details class="mp-section" id="opsLegacy"><summary>Existing event notes & checklist (preserved)</summary><form id="opsLegacyForm"></form></details>';
+ panel.innerHTML='<header class="eov-head"><div><div class="demo-steps">EVENT EXECUTION</div><h2>Event planning</h2><p>Menu, people, materials and transport in one workspace.</p></div><details class="eov-actions"><summary>Actions</summary><div class="demo-action"><button type="button" id="opsMenu" class="secondary">Menu Studio</button><button type="button" id="opsCost" class="secondary">Menu Costing</button><button type="button" id="opsExport" class="secondary">Export JSON</button><button type="button" id="opsPrint" class="secondary">Print / PDF</button><button type="button" id="opsCopy" class="secondary">Copy department list</button></div></details></header><div id="opsOverview"></div><div id="opsWarning"></div><div id="opsTabs" class="ops-tabs"></div><div class="eov-filters"><label>Function<select id="opsScope"></select></label><label>Search<input id="opsSearch" placeholder="Item / role"></label><label>View<select id="opsAttention"><option>All</option><option>Needs action</option><option>Ready / planned</option></select></label></div><div id="opsSummary"></div><div id="equipTools" hidden></div><div class="eov-toolbar"><button type="button" id="opsWhatsApp">WhatsApp plan</button><button type="button" id="opsAdd" class="secondary">+ Custom item</button><span id="opsPage" class="demo-help"></span><button type="button" class="secondary" id="opsPrev" aria-label="Previous page">‹</button><button type="button" class="secondary" id="opsNext" aria-label="Next page">›</button></div><div id="opsRows" class="tablewrap"></div><div id="opsEditor"></div><details class="mp-section" id="opsLegacy"><summary>Existing event notes & checklist (preserved)</summary><form id="opsLegacyForm"></form></details>';
  const persist=()=>{const prev=w.ops;w.ops=structuredClone(state);if(save())return true;w.ops=prev;state=structuredClone(opsState(x));notify('Could not save plan. Export a backup before closing.');return false};
  const opts=(arr,value)=>arr.map(a=>'<option value="'+esc(a)+'" '+(a===value?'selected':'')+'>'+esc(a)+'</option>').join('');
  function scopesMarkup(value,allowAll){return (allowAll?'<option value="">All dates / functions</option>':'')+scopes().map(s=>'<option value="'+esc(s.scope)+'" '+(s.scope===value?'selected':'')+'>'+esc((s.date?s.date+' · ':'')+s.fn)+'</option>').join('')}
@@ -2160,6 +2232,11 @@ function renderEventOperations(panel,x){
  $('opsRows').onclick=e=>{const p=e.target.closest('[data-equip-photo]');if(p){photoEditor(p.dataset.equipPhoto);return}const t=e.target.closest('[data-material-id]');if(t&&materialView()){const r=allRows().find(r=>r.id===t.dataset.materialId&&r.dept===dept);if(r)materialEditor(r);return}const b=e.target.closest('[data-ops-index]');if(b){const r=allRows()[Number(b.dataset.opsIndex)];if(r)editor(r)}};
  $('opsAdd').onclick=()=>materialView()?materialEditor(null):editor(null);$('opsMenu').onclick=()=>go('Menu Studio');$('opsCost').onclick=()=>go('Menu Costing');
  $('opsExport').onclick=()=>download('kalash-event-plan-'+x.id+'.json',{event:{id:x.id,date:x.date,type:x.type},requirements:allRows(),execution:state,equipmentPhotos:Object.fromEntries(allRows().filter(r=>r.dept==='Equipment'||r.dept==='Dress & Uniform').map(r=>equipPhotoKey(r.item)).filter(k=>Object.hasOwn(photos,k)).map(k=>[k,photos[k]])),issues:source.issues});
+ $('opsWhatsApp').onclick=()=>{
+  const rows=opsVisible(opsMaterialView(allRows(),dept,disposableView),dept,scope,query)
+   .filter(matchesAttention).filter(r=>!r.catalogue&&(!materialView()||equipMatches(r)));
+  opsSharePlan(x,viewLabel(),rows,state,source);
+ };
  $('opsCopy').onclick=async()=>{const rows=opsVisible(opsMaterialView(allRows(),dept,disposableView),dept,scope,query).filter(matchesAttention);const msg=[db.profile.brand+' | '+viewLabel(),x.name+' · '+(x.date||'')+' · '+(x.pax||0)+' guests',...rows.map(r=>{const v=opsRecord(r,state.records[r.id]);return r.item+' — '+r.fn+(r.qty===null?'':' · '+r.qty+' '+r.unit)+(v.owner?' · '+v.owner:'')+' · '+(materialView()?(isPlanned(r)?'Qty planned':'Confirm quantity'):v.status)})].join('\n');try{await navigator.clipboard.writeText(msg);notify('Department list copied — paste into WhatsApp')}catch{$('opsEditor').innerHTML='<label>Copy department list<textarea rows="9" readonly id="opsCopyFallback">'+esc(msg)+'</textarea></label>';$('opsCopyFallback').select()}};
  $('opsPrint').onclick=()=>{if(materialView())return printMaterial();const a=opsVisible(opsMaterialView(allRows(),dept,disposableView),dept,scope,query),win=window.open('','_blank');if(!win)return notify('Allow popups to print');win.document.write('<!doctype html><html><head><title>Event operations</title><style>body{font:13px Arial;padding:20px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px;text-align:left}tr{break-inside:avoid}</style></head><body><h1>'+esc(db.profile.brand)+'</h1><h2>'+esc(dept)+'</h2><p>'+esc(x.name)+' · '+esc(x.type)+'</p><p>Saved operational estimate — verify before execution.</p><table><tr><th>Date/function</th><th>Item</th><th>Required</th><th>Assigned to</th><th>Time</th><th>Stock / done</th><th>Status</th><th>Notes</th></tr>'+a.map(r=>{const v=opsRecord(r,state.records[r.id]);return '<tr><td>'+esc(r.date+' '+r.fn)+'</td><td>'+esc(r.item)+'</td><td>'+esc(r.qty===null?'—':r.qty+' '+r.unit)+'</td><td>'+esc(v.owner)+'</td><td>'+esc(v.report)+'</td><td>'+esc(v.stock+' / '+v.done)+'</td><td>'+esc(v.status)+'</td><td>'+esc(v.note)+'</td></tr>'}).join('')+'</table></body></html>');win.document.close();win.print()};
  const legacy=[['reporting','Reporting time'],['grocery','Grocery & purchase notes'],['manpower','Manpower notes'],['vendors','Vendor assignments'],['equipment','Equipment & transport notes'],['tasks','Execution checklist']];

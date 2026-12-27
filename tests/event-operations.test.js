@@ -9,3 +9,17 @@ test('function requirements transfer from saved menus, grocery, staff and packag
 test('stale and missing grocery estimates clearly flagged and never reused for changed pax',()=>{const x=event();x.work.multi.functions[0].liveCost.stale=true;let p=ctx.opsPlanSource(x);assert.ok(p.issues.some(s=>s.includes('stale')));assert.equal(p.rows.find(r=>r.dept==='Grocery'&&r.scope==='fn:a').source,'Saved stale estimate');x.work.multi.functions[0].pax=150;p=ctx.opsPlanSource(x);assert.ok(p.issues.some(s=>s.includes('calculate food costing')));assert.ok(!p.rows.some(r=>r.dept==='Grocery'&&r.scope==='fn:a'))});
 test('execution tracking resets stale quantities, preserves notes and excludes expenses',()=>{const x=event(),r=ctx.opsPlanSource(x).rows.find(r=>r.dept==='Grocery'),before=ctx.multiCompute(x).total,rec={version:r.version,stock:'2',done:'3',owner:'Supplier A',status:'In progress',note:'Call',report:'06:00'};assert.ok(ctx.opsRecordValid(rec));assert.equal(ctx.opsRemaining(r,rec),5);x.work.ops={records:{[r.id]:rec},manual:[]};assert.equal(ctx.multiCompute(x).total,before);const changed={...r,qty:12,version:'new'};assert.equal(ctx.opsRecord(changed,rec).status,'Pending');assert.equal(ctx.opsRecord(changed,rec).owner,'Supplier A');assert.equal(ctx.opsRemaining(changed,rec),12);assert.equal(ctx.opsOrphans([],{[r.id]:rec}).length,1)});
 test('manual validation, unchanged navigation, original script syntax',()=>{assert.equal(ctx.opsManualValid({dept:'Transport',scope:'shared',date:'',fn:'Shared event',item:'Truck',qty:1,unit:'vehicle'}),true);assert.equal(ctx.opsManualValid({dept:'Transport',scope:'shared',date:'',fn:'Shared event',item:'Truck',qty:-1,unit:'vehicle'}),false);assert.equal(ctx.opsRecordValid({owner:'x',note:'',report:'25:00',status:'Pending',stock:'',done:''}),false);assert.ok(html.includes("if(page==='Event Planning'){renderEventOperations(panel,x);return}"));assert.ok(!html.match(/const pages=\[[^\]]*'Multi-day Events'/));for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(m[1])});
+test('WhatsApp plan groups saved tasks by function without financial or private fields',()=>{
+ const event={type:'Wedding',venue:'Garden',mobile:'9000000000',date:'2029-02-14',rate:800};
+ const row={id:'r',date:event.date,fn:'Lunch',scope:'fn:1',item:'Rice',qty:10,unit:'kg',version:'v1',info:'estimated price',vendorRate:500};
+ const records={r:{version:'v1',owner:'Kitchen',report:'08:00',status:'Assigned',note:'private',done:4,stock:2}};
+ const msg=ctx.opsPlanText('Kalash',event,'Grocery',[row],records,[{id:'1',pax:100,timing:'1 PM'},{id:'2',pax:200}]);
+ assert.match(msg,/Lunch · 1 PM · 100 guests/);
+ assert.match(msg,/Rice · 10 kg · Remaining 4 kg · Kitchen · Report 08:00 · Assigned/);
+ assert.doesNotMatch(msg,/9000000000|800|500|private|estimated price|200 guests/);
+});
+test('changed requirements do not share outdated progress',()=>{
+ const msg=ctx.opsPlanText('Kalash',{type:'Wedding'},'Manpower',[{id:'chef',item:'Chef',qty:4,unit:'person',version:'new'}],{chef:{version:'old',status:'Completed',done:4}},[]);
+ assert.match(msg,/Chef · 4 person · Pending/);
+ assert.doesNotMatch(msg,/Completed|Remaining 0/);
+});
