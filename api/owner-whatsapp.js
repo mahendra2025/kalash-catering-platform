@@ -18,7 +18,9 @@ module.exports = async function notifyOwner(req, res) {
       !record?.id || !Array.isArray(record.dishes)) {
     return send(res, 400, { error: 'Expected an enquiry insert' });
   }
-  const r=await notify(record);
+  const c=require('../lib/cloud').config();
+  const phone=c&&await require('../customer-site/lib/business-contact').publicPhone(c);
+  const r=await notify(record,env,phone);
   return send(res,r.status,r.data);
 };
 module.exports.messageParts = messageParts;

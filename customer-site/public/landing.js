@@ -45,9 +45,17 @@ draft.onclick = () => draft.select();
 const instructions = document.createElement('p');
 $('ref').after(instructions, draft, chat);
 
-function prepareChat(q, openChat) {
+function prepareChat(q, openChat, phone) {
+ chat.removeAttribute('href');
+ chat.hidden=draft.hidden=true;
+ draft.value='';
+ if(typeof phone!=='string'||!/^91[6-9]\d{9}$/.test(phone)){
+  instructions.textContent='Enquiry saved. WhatsApp is temporarily unavailable. No need to submit again.';
+  return;
+ }
+ chat.hidden=false;
  const message = whatsappMessage(q);
- const url = new URL('https://wa.me/917357301137');
+ const url = new URL('https://wa.me/'+phone);
  url.searchParams.set('text', message);
  // Long encoded menus can exceed the URL limit on mobile browsers.
  const longMenu = url.href.length > 2000;
@@ -76,7 +84,7 @@ form.onsubmit=async e=>{
   last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes';
   $('result').hidden=false;form.reset();$('date').min=K.indiaDate();selected.clear();selectedOnly=false;page=1;if(ready)renderDishes();
   form.inert = false;
-  prepareChat(q, e.submitter === whatsappButton);
+  prepareChat(q, e.submitter === whatsappButton, v.businessWhatsApp);
  }catch(err){$('error').textContent=err.message||'Unable to send enquiry. Retry with the same details.';$('error').hidden=false}
  finally{button.disabled=false;button.textContent='Send enquiry';form.inert=false}
 };

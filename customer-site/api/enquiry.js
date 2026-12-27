@@ -10,9 +10,13 @@ module.exports=async(req,res)=>{
  let row;try{if(Number(req.headers['content-length']||0)>MAX_ENQUIRY)throw Error('Enquiry too large');const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body);if(!raw||Buffer.byteLength(raw)>MAX_ENQUIRY)throw Error('Enquiry too large');row=validateEnquiry(JSON.parse(raw))}catch(e){return send(res,400,{error:e.message||'Invalid enquiry'})}
  try{
   const r=await storeEnquiry(c,row);
+  if(!r.data.ok)return send(res,r.status,r.data);
+  const phone=await require('../lib/business-contact').publicPhone(c);
+  r.data.businessWhatsApp=phone;
+
   if(r.status===201 && process.env.KALASH_AUTO_OWNER==='true'){
    try{
-    const result=await require('../lib/owner-notify').notify(row);
+    const result=await require('../lib/owner-notify').notify(row,process.env,phone);
     if(result.status!==200)console.warn('Owner notification pending',result.status);
    }catch{console.warn('Owner notification unavailable')}
   }

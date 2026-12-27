@@ -29,9 +29,9 @@ function messageParts(row) {
   return parts.map(text => text.trim());
 }
 
-async function notify(record,env=process.env){
+async function notify(record,env=process.env,phone){
   if (!/^\d+$/.test(env.WHATSAPP_PHONE_NUMBER_ID || '') ||
-      !/^\d{7,15}$/.test(env.WHATSAPP_OWNER_NUMBER || '') || !env.WHATSAPP_ACCESS_TOKEN) {
+      typeof phone!=='string'||!/^91[6-9]\d{9}$/.test(phone) || !env.WHATSAPP_ACCESS_TOKEN) {
     return result(503, { error: 'Configure the WhatsApp sender and recipient' });
   }
   const deadline=AbortSignal.timeout(12000);
@@ -43,7 +43,7 @@ async function notify(record,env=process.env){
         method: 'POST',
         headers: { Authorization: 'Bearer ' + env.WHATSAPP_ACCESS_TOKEN, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messaging_product: 'whatsapp', to: env.WHATSAPP_OWNER_NUMBER, type: 'template',
+          messaging_product: 'whatsapp', to: phone, type: 'template',
           template: { name: 'kalash_menu_enquiry', language: { code: 'en_US' },
             components: [{ type: 'body', parameters: values.map(text => ({ type: 'text', text })) }] }
         }),

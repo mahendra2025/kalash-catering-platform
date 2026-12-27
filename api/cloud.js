@@ -28,6 +28,16 @@ module.exports=async(req,res)=>{
    res.setHeader('Set-Cookie',sessionCookie(t,Number(a.data.expires_in)||3600));return send(res,200,{workspace:r.data[0]});
   }
   const t=token(req);if(!t)return send(res,401,{error:'Sign in required'});
+  if(b.action==='business-contact'){
+   const {contact,normalizePhone}=require('../customer-site/lib/business-contact');
+   const write=Object.hasOwn(b,'phone'),phone=write?normalizePhone(b.phone):undefined;
+   if(write&&(!phone||!b.previous||normalizePhone(b.previous)!==b.previous))return send(res,400,{error:'Check both mobile numbers.'});
+   const w=await workspace(c,t);
+   if(w.status!==200||w.data?.length!==1)return send(res,403,{error:'Sign in to your owner account.'});
+   const saved=await contact(c,{auth:t,phone,previous:b.previous});
+   if(!saved||write&&saved!==phone)return send(res,409,{error:'Business contact changed or unavailable.'});
+   return send(res,200,{phone:saved});
+  }
   if(b.action==='menucost-catalog'||b.action==='menucost-cost'){
    const r=await workspace(c,t);if(r.status===401)return send(res,401,{error:'Session expired'});
    if(r.status!==200||!Array.isArray(r.data)||r.data.length!==1)return send(res,403,{error:'Authorized workspace required'});
