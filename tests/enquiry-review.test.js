@@ -30,3 +30,29 @@ test('refresh retries expired draft estimates but preserves approved and confirm
  assert.ok(!needs({...draft,work:{approved:{}}}));
  assert.ok(!needs({...draft,status:'Confirmed'}));
 });
+test('a complete enquiry opens WhatsApp directly without changing approval or booking',()=>{
+ const lead={...x,p:{...x.p,complete:true,rate:125,total:10000,quotation:12500,profit:2500}};
+ const ready=new Function('currentApproval',section('function canPrepare(', 'function enquiryAction(')+';return readyQuote')(x=>x.valid);
+ const original=JSON.stringify(lead);
+ assert.match(action(lead),/data-send-quote/);
+ assert.equal(ready(lead,lead.p).rate,125);
+ assert.equal(JSON.stringify(lead),original);
+ for(const change of [{advance:12501},{work:{approved:{}}},{status:'Confirmed'},{clientShare:{}},{work:{billing:{}}},{p:x.p}]){
+  const event={...lead,...change};
+  assert.doesNotMatch(action(event),/data-send-quote/);
+  assert.equal(ready(event,event.p),null);
+ }
+});
+test('WhatsApp opens a prefilled draft only with synced data and a valid number',()=>{
+ const calls=[],context={cloudMode:true,cloudSaving:false,cloudDirty:false,cloudBlocked:false,cloudBusy:false};
+ const open=new Function(...Object.keys(context),'window','notify',section('function openQuoteWhatsApp(', 'function quotationActions(')+';return openQuoteWhatsApp');
+ const run=(x,flags={})=>open(...Object.values({...context,...flags}),{open:url=>calls.push(new URL(url))},()=>{})(x,'Quotation ₹12,500');
+ const lead={mobile:'9000000000',status:'New'};
+ run({...lead,status:'Cancelled'});
+ run({...lead,mobile:'123'});
+ run(lead,{cloudDirty:true});
+ assert.equal(calls.length,0);
+ run(lead);
+ assert.equal(calls[0].pathname,'/919000000000');
+ assert.equal(calls[0].searchParams.get('text'),'Quotation ₹12,500');
+});
