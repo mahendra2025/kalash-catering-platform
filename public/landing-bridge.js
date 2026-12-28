@@ -39,5 +39,21 @@ function create(input,id,now=new Date(),minDate=indiaDate(),catalogue=null){
 function readQueue(storage){const raw=storage.getItem(KEY);if(!raw)return [];let a;try{a=JSON.parse(raw)}catch{throw Error('Enquiry queue needs recovery. Do not overwrite existing enquiries.')}if(!Array.isArray(a))throw Error('Invalid enquiry queue');return a}
 function save(storage,enquiry){const q=readQueue(storage);if(q.some(x=>x?.id===enquiry.id))return false;if(q.length>=250)throw Error('Demo queue full. Export and back up existing enquiries first.');storage.setItem(KEY,JSON.stringify([...q,enquiry]));return true}
 function profile(storage){try{const p=JSON.parse(storage.getItem(PROFILE))?.profile;if(!p||typeof p!=='object')return {};return Object.fromEntries(['brand','tagline','about','services'].filter(k=>typeof p[k]==='string'&&p[k].trim()).map(k=>[k,p[k].trim().slice(0,400)]))}catch{return {}}}
-return {KEY,PROFILE,TYPES,FOODS,MENU,MAX_SELECTION,PAGE_SIZE,normalizeCatalogue,categories,filterDishes,create,readQueue,save,profile,indiaDate};
+const dayMeals=['Breakfast','Lunch','Snacks','Dinner'];
+function compareMeals(a,b){
+ const order=f=>f.timing||({Breakfast:'08:00',Lunch:'13:00',Snacks:'16:00',Dinner:'20:00'})[f.meal]||'99:99';
+ return a.date.localeCompare(b.date)||order(a).localeCompare(order(b));
+}
+function completeDay(meals,reference){
+ const day=meals.filter(f=>f.date===reference.date);
+ const needed=dayMeals.filter(kind=>!day.some(f=>f.meal===kind));
+ const blank=day.filter(f=>!f.meal&&!f.name&&!f.timing&&!f.dishes.size);
+ if(meals.length+Math.max(0,needed.length-blank.length)>30)return false;
+ for(const meal of needed){
+  if(blank.length)blank.shift().meal=meal;
+  else meals.push({date:reference.date,food:reference.food,pax:reference.pax,name:'',timing:'',meal,dishes:new Set()});
+ }
+ return true;
+}
+return {dayMeals,compareMeals,completeDay,KEY,PROFILE,TYPES,FOODS,MENU,MAX_SELECTION,PAGE_SIZE,normalizeCatalogue,categories,filterDishes,create,readQueue,save,profile,indiaDate};
 });

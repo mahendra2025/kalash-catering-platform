@@ -27,3 +27,31 @@ for(const path of ['../lib/enquiry','../customer-site/lib/enquiry']){
   for(const bad of [[],[second],Array(31).fill(first)])assert.throws(()=>validate(bad));
  });
 }
+for(const path of ['../customer-site/public/landing-bridge','../public/landing-bridge']){
+ const {completeDay,compareMeals}=require(path);
+ test(path+' fills the missing wedding meals without replacing custom menus',()=>{
+  const lunch={...first,dishes:new Set(['Rice'])},later={...next,dishes:new Set(['Idli'])};
+  const meals=[lunch,later];
+  assert.ok(completeDay(meals,lunch));
+  assert.ok(completeDay(meals,lunch));
+  meals.sort(compareMeals);
+  assert.deepEqual(meals.map(f=>f.meal),['Breakfast','Lunch','Snacks','Dinner','Breakfast']);
+  assert.equal(meals[1],lunch);
+  assert.equal(meals[4],later);
+  assert.equal(meals[2].pax,lunch.pax);
+  assert.equal(meals[2].food,lunch.food);
+  meals[0].dishes.add('Tea');
+  assert.equal(meals[2].dishes.size,0);
+  assert.deepEqual([...lunch.dishes],['Rice']);
+ });
+ test(path+' uses the blank first meal and respects the 30-meal limit',()=>{
+  const blank={...first,name:'',timing:'',meal:'',dishes:new Set()};
+  const meals=[blank];
+  assert.ok(completeDay(meals,blank));
+  assert.equal(meals.length,4);
+  assert.equal(blank.meal,'Breakfast');
+  const full=Array(29).fill(blank);
+  assert.equal(completeDay(full,blank),false);
+  assert.equal(full.length,29);
+ });
+}

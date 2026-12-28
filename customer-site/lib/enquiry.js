@@ -17,7 +17,7 @@ function schedule(input,now,minDate){
   const q=K.create({...input,date:f.date,pax:f.pax,food:f.food,selectedDishes:f.dishes},input.id,now,minDate,f.dishes.map(name=>({name})));
   if(q.date>new Date(now.getTime()+3650*86400000).toISOString().slice(0,10))throw Error('Function date too far ahead');
   return {date:q.date,pax:q.pax,food:q.food,name:f.name?.trim()||f.meal,meal:f.meal,timing:f.timing,dishes:q.selectedDishes};
- }).sort((a,b)=>a.date.localeCompare(b.date)||a.timing.localeCompare(b.timing));
+ }).sort(K.compareMeals);
 }
 function validateEnquiry(input,now=new Date(),minDate=K.indiaDate()){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!permitted.includes(k))||!UUID.test(input.id||'')||input.consent!==true||input.website)throw Error('Invalid enquiry or consent');

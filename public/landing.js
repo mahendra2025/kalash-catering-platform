@@ -6,7 +6,7 @@ const schedule=document.createElement('section');
 schedule.className='full schedule';
 schedule.setAttribute('aria-label','Meal menus');
 schedule.innerHTML=`<div class="plan-head"><h3>Plan your meals</h3><span id="planCount"></span></div>
-<p>Choose a date, meal and guest count for each menu. Leave the function name blank to use the meal name.</p>
+<p>For a full wedding day, enter the date and guests, then add all four meals. Select each meal to choose its dishes.</p>
 <div id="planTabs"></div>
 <div class="plan-actions"><button type="button" class="minor" id="addMeal">+ Add Meal</button><button type="button" class="minor" id="addDay">+ Add Next Day</button></div>
 <div class="plan-head"><strong id="editingMeal"></strong><button class="minor" type="button" id="removeMeal">Remove</button></div>
@@ -38,31 +38,65 @@ function remember(){
 function mealTitle(f,i){return f.name||f.meal||'Meal '+(i+1)}
 function describePlan(){
  remember();
- const days=new Set(meals.map(f=>f.date).filter(Boolean)).size;
+ const dates=[...new Set(meals.map(f=>f.date))].sort();
+ const days=dates.length;
+ const current=meals[active],dayNumber=dates.indexOf(current.date)+1;
  $('planCount').textContent=days+' day'+(days===1?'':'s')+' · '+meals.length+' meal'+(meals.length===1?'':'s');
- $('editingMeal').textContent='Editing meal '+(active+1);
+ $('editingMeal').textContent='Day '+dayNumber+' · '+mealTitle(current,active);
  $('removeMeal').hidden=meals.length===1;
  $('addMeal').disabled=$('addDay').disabled=meals.length>=30;
  shortcuts.querySelectorAll('button').forEach(b=>b.disabled=meals.length>=30);
  $('mealKind').required=meals.length>1||!!meals[active].name||!!meals[active].timing;
  $('mealKind').parentElement.firstChild.textContent=$('mealKind').required?'Meal *':'Meal';
- $('menuTitle').textContent='Menu · '+mealTitle(meals[active],active);
+ $('menuTitle').textContent='Day '+dayNumber+' · '+mealTitle(current,active)+' menu';
  $('planTabs').replaceChildren();
  const summary=document.createElement('summary');
  summary.textContent='Review all menus ('+meals.length+')';
  planSummary.replaceChildren(summary);
- meals.forEach((f,i)=>{
+ dates.forEach((date,index)=>{
+  const day=meals.filter(f=>f.date===date).sort(K.compareMeals);
+  const box=document.createElement('section'),heading=document.createElement('strong');
+  box.className='meal-day';
+  heading.textContent='Day '+(index+1)+' · '+(date?new Date(date+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'Choose date');
+  const cards=document.createElement('div');cards.className='meal-cards';
+  box.append(heading,cards);
+  $('planTabs').append(box);
+  planSummary.append(heading.cloneNode(true));
+  day.forEach(f=>{
+  const i=meals.indexOf(f);
   const b=document.createElement('button');
   b.type='button';b.className='minor';b.setAttribute('aria-pressed',String(active===i));
-  const title=mealTitle(f,i),meta=[f.date||'Choose date',f.timing,f.pax?f.pax+' guests':'',f.dishes.size+(f.dishes.size===1?' dish':' dishes')].filter(Boolean).join(' · ');
+  const title=mealTitle(f,i),meta=[f.name&&f.name!==f.meal?f.meal:'',f.timing,f.pax?f.pax+' guests':'',f.dishes.size+(f.dishes.size===1?' dish':' dishes')].filter(Boolean).join(' · ');
   b.textContent=title;
   const small=document.createElement('small');small.textContent=meta;b.append(small);
   b.onclick=()=>{remember();switchMeal(i)};
-  $('planTabs').append(b);
+  cards.append(b);
   const row=document.createElement('p'),heading=document.createElement('strong');
   heading.textContent=title+' · '+meta;
   row.append(heading,document.createElement('br'),f.food+' · '+([...f.dishes].join(', ')||'Request menu suggestions'));
   planSummary.append(row);
+  });
+  const missing=K.dayMeals.filter(m=>!day.some(f=>f.meal===m));
+  if(missing.length){
+   const add=document.createElement('button');
+   add.type='button';add.className='minor full-day';
+   add.textContent='+ Add all meals';
+   add.setAttribute('aria-label','Add all meals for Day '+(index+1));
+   add.onclick=()=>{
+    remember();
+    const source=day.includes(current)?current:day[0];
+    if(!source.date||!source.pax||(!source.meal&&(source.name||source.timing||source.dishes.size))){
+     switchMeal(meals.indexOf(source));
+     if(!source.meal&&(source.name||source.timing||source.dishes.size))$('mealKind').required=true;
+     for(const field of [$('date'),pax,$('mealKind')])if(!field.reportValidity()){field.focus();break}
+     return;
+    }
+    if(!K.completeDay(meals,source)){alert('This would exceed 30 meals. Add individual meals instead.');return}
+    switchMeal(meals.indexOf(meals.find(f=>f.date===date&&f.meal===missing[0])));
+   };
+   const hint=document.createElement('span');hint.textContent=missing.join(' · ');
+   box.append(add,hint);
+  }
  });
 }
 function switchMeal(i){
@@ -103,7 +137,7 @@ function collectMeals(){
    throw Error('Check the date, guest count and meal type for meal '+(i+1));
   }
   return {date:f.date,pax:+f.pax,food:f.food,name:f.name||f.meal,meal:f.meal,timing:f.timing,dishes:[...f.dishes]};
- }).sort((a,b)=>a.date.localeCompare(b.date)||a.timing.localeCompare(b.timing));
+ }).sort(K.compareMeals);
 }
 function renderDishes(){
  const r=K.filterDishes(catalogue,{query:$('dishSearch').value,category:$('dishCategory').value,selectedOnly,selected,page});page=r.page;
