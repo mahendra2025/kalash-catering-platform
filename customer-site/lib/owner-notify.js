@@ -5,9 +5,9 @@ const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 function messageParts(row) {
   const details = [
     ['Customer', row.name], ['Phone', row.mobile], ['Event', row.event_type],
-    ['Date', row.event_date], ['Guests', row.pax], ['Venue', row.venue],
-    ['Food', row.food], ['Notes', row.notes],
-    ['Menu', row.dishes.length ? row.dishes.join(', ') : 'Please suggest a menu']
+    ['Date', row.event_date], ['Guests', row.functions?null:row.pax], ['Venue', row.venue],
+    ['Food', row.functions?null:row.food], ['Notes', row.notes],
+    ...(row.functions?row.functions.map(f=>[[f.date,f.name,f.name===f.meal?'':f.meal,f.timing,f.pax+' guests',f.food].filter(Boolean).join(' / '),f.dishes.join(', ')||'Please suggest a menu']):[['Menu', row.dishes.length ? row.dishes.join(', ') : 'Please suggest a menu']])
   ].filter(([, value]) => clean(value)).map(([label, value]) => label + ': ' + clean(value));
   const parts = [];
   let part = '';
