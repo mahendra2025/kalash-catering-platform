@@ -4,21 +4,21 @@ for(const t of K.TYPES)$('type').append(new Option(t,t));for(const t of K.FOODS)
 const pax=form.elements.pax;
 const schedule=document.createElement('section');
 schedule.className='full schedule';
-schedule.setAttribute('aria-label','Function menus');
-schedule.innerHTML=`<div class="plan-head"><h3>Plan your functions</h3><span id="planCount"></span></div>
-<p>Choose a menu for each function. Switch between functions to edit your selections.</p>
+schedule.setAttribute('aria-label','Meal menus');
+schedule.innerHTML=`<div class="plan-head"><h3>Plan your meals</h3><span id="planCount"></span></div>
+<p>Choose a date, meal and guest count for each menu. Leave the function name blank to use the meal name.</p>
 <div id="planTabs"></div>
-<div class="plan-actions"><button type="button" class="minor" id="addMeal">+ Add function</button><button type="button" class="minor" id="addDay">+ Add next day</button></div>
+<div class="plan-actions"><button type="button" class="minor" id="addMeal">+ Add Meal</button><button type="button" class="minor" id="addDay">+ Add Next Day</button></div>
 <div class="plan-head"><strong id="editingMeal"></strong><button class="minor" type="button" id="removeMeal">Remove</button></div>
 <div class="fields" id="mealFields">
-<label>Function name<input id="mealName" maxlength="100" placeholder="e.g. Mehendi"></label>
+<label>Function name (optional)<input id="mealName" maxlength="100" placeholder="e.g. Mehendi"></label>
 <label>Meal<select id="mealKind"><option value="">Select meal</option><option>Breakfast</option><option>Lunch</option><option>Snacks</option><option>Dinner</option></select></label>
-<label>Serving time<input type="time" id="mealTime"></label></div>`;
+<label>Serving time (optional)<input type="time" id="mealTime"></label></div>`;
 const venue=form.elements.venue.closest('label');
 venue.after(schedule);
-$('date').closest('label').firstChild.textContent='Function date *';
+$('date').closest('label').firstChild.textContent='Date *';
 $('mealFields').prepend($('date').closest('label'));
-$('mealFields').append(pax.closest('label'),$('food').closest('label'));
+$('mealFields').append(pax.closest('label'),$('food').closest('label'),$('mealTime').closest('label'),$('mealName').closest('label'));
 const shortcuts=schedule.querySelector('.plan-actions').cloneNode(true);
 shortcuts.querySelectorAll('button').forEach((b,i)=>{
  b.removeAttribute('id');b.onclick=()=>addMeal(i===1);
@@ -35,12 +35,12 @@ function remember(){
  for(const [k,input] of Object.entries(controls))f[k]=input.value.trim();
  f.dishes=selected;
 }
-function mealTitle(f,i){return f.name||f.meal||'Function '+(i+1)}
+function mealTitle(f,i){return f.name||f.meal||'Meal '+(i+1)}
 function describePlan(){
  remember();
  const days=new Set(meals.map(f=>f.date).filter(Boolean)).size;
- $('planCount').textContent=days+' day'+(days===1?'':'s')+' · '+meals.length+' function'+(meals.length===1?'':'s');
- $('editingMeal').textContent='Editing function '+(active+1);
+ $('planCount').textContent=days+' day'+(days===1?'':'s')+' · '+meals.length+' meal'+(meals.length===1?'':'s');
+ $('editingMeal').textContent='Editing meal '+(active+1);
  $('removeMeal').hidden=meals.length===1;
  $('addMeal').disabled=$('addDay').disabled=meals.length>=30;
  shortcuts.querySelectorAll('button').forEach(b=>b.disabled=meals.length>=30);
@@ -84,12 +84,12 @@ function addMeal(next){
  }
  meals.push({date,pax:f.pax,food:f.food,name:'',timing:'',meal:next?'Breakfast':'',dishes:new Set()});
  switchMeal(meals.length-1);
- schedule.scrollIntoView({block:'start'});$('mealName').focus({preventScroll:true});
+ schedule.scrollIntoView({block:'start'});$('mealKind').focus({preventScroll:true});
 }
 $('addMeal').onclick=()=>addMeal(false);
 $('addDay').onclick=()=>addMeal(true);
 $('removeMeal').onclick=()=>{
- if(meals.length<2||!confirm('Remove this function and its menu?'))return;
+ if(meals.length<2||!confirm('Remove this meal and its menu?'))return;
  meals.splice(active,1);switchMeal(Math.min(active,meals.length-1));
 };
 $('mealFields').oninput=describePlan;
@@ -100,14 +100,14 @@ function collectMeals(){
  return meals.map((f,i)=>{
   if(!f.date||f.date<K.indiaDate()||!Number.isInteger(+f.pax)||+f.pax<1||+f.pax>100000||(!f.meal&&meals.length>1)){
    switchMeal(i);schedule.scrollIntoView({block:'start'});form.reportValidity();
-   throw Error('Check the date, guests and meal for function '+(i+1));
+   throw Error('Check the date, guest count and meal type for meal '+(i+1));
   }
   return {date:f.date,pax:+f.pax,food:f.food,name:f.name||f.meal,meal:f.meal,timing:f.timing,dishes:[...f.dishes]};
  }).sort((a,b)=>a.date.localeCompare(b.date)||a.timing.localeCompare(b.timing));
 }
 function renderDishes(){
  const r=K.filterDishes(catalogue,{query:$('dishSearch').value,category:$('dishCategory').value,selectedOnly,selected,page});page=r.page;
- const root=$('choices');root.replaceChildren();for(const dish of r.items){const label=document.createElement('label'),input=document.createElement('input'),body=document.createElement('span'),name=document.createElement('strong'),cat=document.createElement('small');label.className='dish-card';input.type='checkbox';input.checked=selected.has(dish.name);input.setAttribute('aria-label',dish.name);name.textContent=dish.name;cat.textContent=dish.cat;body.append(name,cat);label.append(input,body);input.onchange=()=>{if(input.checked){if(selected.size>=K.MAX_SELECTION){input.checked=false;$('catalogStatus').textContent='Maximum '+K.MAX_SELECTION+' dishes per function.';return}selected.add(dish.name)}else selected.delete(dish.name);if(selectedOnly)renderDishes();else renderSelection()};root.append(label)}
+ const root=$('choices');root.replaceChildren();for(const dish of r.items){const label=document.createElement('label'),input=document.createElement('input'),body=document.createElement('span'),name=document.createElement('strong'),cat=document.createElement('small');label.className='dish-card';input.type='checkbox';input.checked=selected.has(dish.name);input.setAttribute('aria-label',dish.name);name.textContent=dish.name;cat.textContent=dish.cat;body.append(name,cat);label.append(input,body);input.onchange=()=>{if(input.checked){if(selected.size>=K.MAX_SELECTION){input.checked=false;$('catalogStatus').textContent='Maximum '+K.MAX_SELECTION+' dishes per meal.';return}selected.add(dish.name)}else selected.delete(dish.name);if(selectedOnly)renderDishes();else renderSelection()};root.append(label)}
  if(!r.items.length){const p=document.createElement('p');p.textContent='No matching dishes. Try a different search or category.';root.append(p)}
  $('pageStatus').textContent=r.total+' results · Page '+r.page+' of '+r.pages;$('prevPage').disabled=r.page<=1;$('nextPage').disabled=r.page>=r.pages;renderSelection()
 }
@@ -182,7 +182,7 @@ form.onsubmit=async e=>{
   const functions=collectMeals(),first=functions[0];
   const input={...Object.fromEntries(f),date:first.date,pax:first.pax,food:first.food,selectedDishes:first.dishes};
   if(functions.length>1||first.name||first.timing){
-   if(!first.meal)throw Error('Choose a meal for your function.');
+   if(!first.meal)throw Error('Choose a meal type.');
    input.functions=functions;
   }
   const fingerprint=JSON.stringify(input);
@@ -196,7 +196,7 @@ form.onsubmit=async e=>{
   button.disabled=true;button.textContent='Sending…';form.inert=true;
   const r=await fetch('/api/enquiry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)});
   const v=await r.json();if(!r.ok||!v.ok||v.id!==id)throw Error(v.error||'Cloud submission failed. Retry without changing details.');
-  last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+(q.functions?' · '+q.functions.length+' functions · '+q.functions.reduce((n,f)=>n+f.dishes.length,0)+' dishes':' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes');
+  last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+(q.functions?' · '+q.functions.length+(q.functions.length===1?' meal · ':' meals · ')+q.functions.reduce((n,f)=>n+f.dishes.length,0)+' dishes':' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes');
   $('result').hidden=false;form.reset();$('date').min=K.indiaDate();resetMeals();selectedOnly=false;page=1;if(ready)renderDishes();
   form.inert = false;
   prepareChat(q, e.submitter === whatsappButton, v.businessWhatsApp);

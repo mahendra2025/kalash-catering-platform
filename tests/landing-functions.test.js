@@ -14,6 +14,12 @@ for(const path of ['../lib/enquiry','../customer-site/lib/enquiry']){
   const msg=messageParts(row).join(' ');
   assert.match(msg,/Haldi.*12:30.*150 guests.*Rice.*Sangeet.*300 guests.*Dal.*Breakfast.*Idli/);
  });
+ test(path+' defaults missing and blank function names to the meal type',()=>{
+  const {name,...unnamed}=first;
+  const row=validate([unnamed,{...second,name:'  '},{...next,name:''}]);
+  assert.deepEqual(row.functions.map(f=>f.name),['Lunch','Dinner','Breakfast']);
+  assert.throws(()=>validate([{...first,name:123}]));
+ });
  test(path+' rejects malformed or inconsistent functions',()=>{
   for(const change of [{pax:0},{date:'2029-02-30'},{meal:'No'},{timing:'24:30'},{dishes:['Rice\nDal']},{sellRate:100},{dishes:Array(151).fill('Dal')}]){
    assert.throws(()=>validate([first,{...next,...change}]));
