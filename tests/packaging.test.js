@@ -38,21 +38,22 @@ test('disposable index limits new purchases to the owner items',()=>{
 test('Kalash purchase defaults scale from 100 booked guests and stay editable',()=>{
  const x={status:'New',pax:100,work:{multi:{functions:[{},{}]}}};
  ctx.fillDisposables(x);
- assert.equal(x.work.disposableCost,2305);
+ assert.equal(x.work.disposableCost,2735);
  assert.deepEqual(Array.from(x.work.packRows,r=>[r.item,r.unit,+r.qty,+r.rate]),[
   ['Tissue','pack',10,25],['Cleaning chemical','piece',20,25],['Garbage bag','kg',5,120],
   ['Cap','piece',5,5],['Chef cap','piece',10,15],['Silver foil','roll',1,230],
-  ['Packing roll','roll',1,350],['Table roll','roll',2,100]
+  ['Packing roll','roll',1,350],['Table roll','roll',2,100],
+  ['Gloves','pack',2,80],['Mask','pack',1,50],['Cleaning cloth','kg',2,50],['Toothpick','pack',3,40]
  ]);
  x.pax=150;
  ctx.fillDisposables(x);
- assert.equal(x.work.disposableCost,3750);
+ assert.equal(x.work.disposableCost,4440);
  x.pax=200;
  ctx.fillDisposables(x);
- assert.equal(x.work.disposableCost,4610);
+ assert.equal(x.work.disposableCost,5470);
  x.work.packRows[0].rate='20';
  ctx.fillDisposables(x);
- assert.equal(x.work.disposableCost,4510);
+ assert.equal(x.work.disposableCost,5370);
 });
 test('preserve manual costs, meal rows, existing plans and locked records',()=>{
  for(const work of [{disposableCost:0},{packManualCost:800},{packMode:'items',packRows:[]},
