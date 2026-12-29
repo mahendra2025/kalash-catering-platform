@@ -24,13 +24,46 @@ test('100-guest quantities scale before buffer and final purchase rounding',()=>
  assert.equal(ctx.packagingTotals([{...item,basis:'bad'}],100).valid,false);
 });
 
-test('disposable index limits new purchases to the ten owner items',()=>{
+test('disposable index limits new purchases to the owner items',()=>{
  const names=vm.runInContext('PACK_ITEMS',ctx);
- assert.deepEqual(Array.from(names),['Tissue','Gloves','Mask','Cleaning cloth','Cleaning chemical','Silver foil','Table roll','Garbage bag','Packing roll','Toothpick']);
+ assert.deepEqual(Array.from(names),['Tissue','Cleaning chemical','Garbage bag','Cap','Chef cap','Silver foil','Packing roll','Table roll','Gloves','Mask','Cleaning cloth','Toothpick']);
  assert.equal(ctx.packKey('Aluminium foil roll'),ctx.packKey('Silver foil'));
  assert.equal(ctx.packKey('Paper napkins / tissue'),ctx.packKey('Tissue'));
  assert.equal(ctx.packKey('Food-safe wrapping film'),ctx.packKey('Packing roll'));
  assert.equal(ctx.packPurchase({qty:.5,unit:'litre',basis:'hundred',buffer:0},150),.75);
  assert.equal(ctx.packPurchase({qty:5,unit:'pair',basis:'hundred',buffer:0},150),8);
  assert.equal(ctx.packagingTotals([{...rows[1],item:'Legacy plate'}],150).total,300);
+});
+
+test('Kalash purchase defaults scale from 100 booked guests and stay editable',()=>{
+ const x={status:'New',pax:100,work:{multi:{functions:[{},{}]}}};
+ ctx.fillDisposables(x);
+ assert.equal(x.work.disposableCost,2305);
+ assert.deepEqual(Array.from(x.work.packRows,r=>[r.item,r.unit,+r.qty,+r.rate]),[
+  ['Tissue','pack',10,25],['Cleaning chemical','piece',20,25],['Garbage bag','kg',5,120],
+  ['Cap','piece',5,5],['Chef cap','piece',10,15],['Silver foil','roll',1,230],
+  ['Packing roll','roll',1,350],['Table roll','roll',2,100]
+ ]);
+ x.pax=150;
+ ctx.fillDisposables(x);
+ assert.equal(x.work.disposableCost,3750);
+ x.pax=200;
+ ctx.fillDisposables(x);
+ assert.equal(x.work.disposableCost,4610);
+ x.work.packRows[0].rate='20';
+ ctx.fillDisposables(x);
+ assert.equal(x.work.disposableCost,4510);
+});
+test('preserve manual costs, meal rows, existing plans and locked records',()=>{
+ for(const work of [{disposableCost:0},{packManualCost:800},{packMode:'items',packRows:[]},
+  {multi:{functions:[{packRows:[{}]}]}},{multi:{approved:{}}},{approved:{}},{billing:{}}]){
+  const before=structuredClone(work);
+  ctx.fillDisposables({work,pax:100,status:'New'});
+  assert.deepEqual(work,before);
+ }
+ for(const status of ['Confirmed','Cancelled','Quotation sent']){
+  const x={status,work:{},pax:100};
+  ctx.fillDisposables(x);
+  assert.deepEqual(x.work,{});
+ }
 });

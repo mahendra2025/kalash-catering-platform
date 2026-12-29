@@ -732,7 +732,7 @@ const autoFields=[
  ['people','Staff per group',0,10000],
  ['wage','₹ per staff member',0,1000000],
  ['gas','Gas · ₹ per guest',0,100000],
- ['supplies','Disposables · ₹ per guest',0,100000],
+ ['supplies','Manual disposables fallback · ₹ per guest',0,100000],
  ['trip','Transport · ₹ per event',0,100000000],
  ['other','Other · ₹ per event',0,100000000],
  ['margin','Profit margin (%)',0,95]
@@ -816,9 +816,12 @@ function fillStaffIndex(x,rates){
  x.work=w;
 }
 function priceDrafts(){
- if(db.autoCost)for(const x of db.leads){
-  priceOpenEnquiry(x,db.autoCost);
-  fillStaffIndex(x,db.autoCost);
+ for(const x of db.leads){
+  fillDisposables(x);
+  if(db.autoCost){
+   priceOpenEnquiry(x,db.autoCost);
+   fillStaffIndex(x,db.autoCost);
+  }
  }
 }
 function businessContactSetup(container){
@@ -864,10 +867,10 @@ function rateSetup(container){
  section.className='panel auto-settings';
  section.innerHTML=`<span class="workspace-kicker">OWNER SETTINGS</span><h2>Automatic costing</h2>
  <p>Set rates once for single-event enquiries. Multi-function events use the staffing rule once for the booked guest count. Full groups are charged even when partially filled. Use 0 for costs you do not charge.</p>
- <form><p class="rate-progress" role="status"></p><div class="estimate-fields">${autoFields.map(([k,label,min,max])=>'<label>'+label+'<input required type="number" name="'+k+'" min="'+min+'" max="'+max+'" step="'+(['group','people'].includes(k)?1:0.01)+'" placeholder="Required" value="'+esc(rates[k]??'')+'"></label>').join('')}</div>
+ <form><p class="rate-progress" role="status"></p><div class="estimate-fields">${autoFields.map(([k,label,min,max])=>'<label>'+label+'<input required type="number" name="'+k+'" min="'+min+'" max="'+max+'" step="'+(['group','people'].includes(k)?1:0.01)+'" placeholder="Required" value="'+esc(rates[k]??(k==='supplies'?packagingTotals(standardDisposables(),100).total/100:''))+'"></label>').join('')}</div>
  <label>Preview guests<input type="number" min="1" max="100000" step="1" value="100" id="previewGuests"></label>
  <div class="quote-calc" aria-live="polite"></div>
- <p>Food comes from the selected menu. Selling price = total cost ÷ (1 − margin). The per-guest rate rounds up to the next paisa.</p>
+ <p>New estimates use itemised disposables once per event. The fallback only applies to manual totals. Food comes from the selected menu. Selling price = total cost ÷ (1 − margin). The per-guest rate rounds up to the next paisa.</p>
  <p>Saving updates open estimates. Manual costs, edited staff rows, staff schedules, itemised packaging, approved quotes and confirmed bookings stay unchanged.</p>
  <div class="toolbar"><button type="submit">Save rates & calculate</button><button type="button" class="secondary" data-back>Enquiries</button></div></form>`;
  container.prepend(section);
@@ -880,6 +883,7 @@ function rateSetup(container){
   const plan=ratePlan(readRates(),form.querySelector('#previewGuests').valueAsNumber);
   if(!plan){output.textContent='Enter all rates to preview costs.';return}
   const a=plan.amounts;
+  a.disposableCost=packagingTotals(standardDisposables(),form.querySelector('#previewGuests').valueAsNumber).total;
   output.textContent=plan.staff+' staff · '+money(a.staffCost)+' manpower · '+money(a.gasCost)+' gas · '+money(a.disposableCost)+' disposables · '+money(a.transportCost+a.otherCost)+' transport and other. Total before food: '+money(roundDemo(a.staffCost+a.gasCost+a.disposableCost+a.transportCost+a.otherCost));
  }
  form.oninput=preview;preview();
@@ -1447,11 +1451,40 @@ function bindManpower(pax,preview){
 }
 
 /* Packaging / disposables: calculate purchase units, including buffer, without double-counting. */
+// Shared event quantities per 100 booked guests, priced per purchase unit.
+const disposableDefaults=[
+ ['Tissue','pack',10,25],['Cleaning chemical','piece',20,25],
+ ['Garbage bag','kg',5,120],['Cap','piece',5,5],['Chef cap','piece',10,15],
+ ['Silver foil','roll',1,230],['Packing roll','roll',1,350],['Table roll','roll',2,100]
+];
 const disposableUnits=new Map([
- ['Tissue','piece'],['Gloves','pair'],['Mask','piece'],['Cleaning cloth','piece'],
- ['Cleaning chemical','litre'],['Silver foil','roll'],['Table roll','roll'],
- ['Garbage bag','piece'],['Packing roll','roll'],['Toothpick','piece']
+ ...disposableDefaults.map(([item,unit])=>[item,unit]),
+ ['Gloves','pair'],['Mask','piece'],['Cleaning cloth','piece'],['Toothpick','piece']
 ]);
+function standardDisposables(){
+ return disposableDefaults.map(([item,unit,qty,rate])=>({item,unit,qty:String(qty),rate:String(rate),basis:'hundred',buffer:'0',note:''}));
+}
+function fillDisposables(x){
+ const w=x.work||{},pax=Number(x.pax);
+ if(!['New','Contacted','Follow-up'].includes(x.status)||w.approved||w.multi?.approved||x.clientShare||w.billing||
+    !Number.isInteger(pax)||pax<1||pax>100000)return;
+ if(w.packMode==='items'){
+  if(w.defaultPackPlan&&Array.isArray(w.packRows)){
+   w.disposableCost=packagingTotals(w.packRows,pax).total??'';
+  }
+  return;
+ }
+ if(w.packMode||w.packRows?.length||w.multi?.functions?.some(f=>f.packRows?.length))return;
+ for(const amount of [w.disposableCost,w.packManualCost]){
+  if(amount!=null&&String(amount).trim()!==''&&Number(amount)!==w.autoAmounts?.disposableCost)return;
+ }
+ w.packRows=standardDisposables();
+ w.packMode='items';
+ w.defaultPackPlan=true;
+ w.disposableCost=packagingTotals(w.packRows,pax).total;
+ if(w.autoAmounts)delete w.autoAmounts.disposableCost;
+ x.work=w;
+}
 const PACK_ITEMS=[...disposableUnits.keys()];
 const PACK_UNITS=['piece','pair','roll','litre','pack','box','kg','bundle'];
 // Compare older labels without rewriting the saved name, unit or price.
@@ -1461,7 +1494,7 @@ function packKey(value){
   ['silver foil roll','silver foil'],['chemical','cleaning chemical'],['food-safe wrapping film','packing roll']]).get(key)||key;
 }
 function disposableRow(item){
- return packagingRow({item,unit:disposableUnits.get(item),basis:'hundred',qty:'',rate:''});
+ return packagingRow(standardDisposables().find(row=>row.item===item)||{item,unit:disposableUnits.get(item),basis:'hundred',qty:'',rate:''});
 }
 function packPurchase(r,pax){
  const qty=Number(r.qty),buffer=Number(r.buffer);
@@ -1514,7 +1547,7 @@ function packagingExpense(w,pax){
 }
 function packagingMarkup(w){
  const rows=Array.isArray(w.packRows)?w.packRows:[];
- return `<section class="mp-section"><div class="toolbar" style="justify-content:space-between"><div><h3 style="margin:0">Plastics, packaging & disposable cost</h3><p class="demo-help">Enter only the quantities you use per 100 guests and your supplier rates. Change units or add a buffer in Advanced details.</p></div><label>Cost mode<select id="packMode"><option value="manual" ${w.packMode!=='items'?'selected':''}>Manual lump sum</option><option value="items" ${w.packMode==='items'?'selected':''}>Item-wise planner</option></select></label></div><div id="packManual"><label>Total packaging & disposable cost (₹)<input type="number" id="packManualValue" min="0" max="1000000000" step=".01" value="${esc(w.packManualCost??(w.packMode==='items'?'':w.disposableCost??''))}" placeholder="Enter 0 if none"></label></div><div id="packPanel"><div class="tablewrap"><table class="pack-table"><thead><tr><th>Item</th><th>Purchase unit</th><th>Basis</th><th>Quantity</th><th>Buffer %</th><th>Purchase qty</th><th>₹ / unit</th><th>Total ₹</th><th>Supplier / note</th><th></th></tr></thead><tbody id="packRows">${rows.map(packagingRow).join('')}</tbody></table></div><p class="demo-help">Enter quantity and rate directly on any item. Existing unit, per-guest basis and buffer are shown under quantity; change them in Advanced details. Avoid duplicate expenses.</p></div><div class="demo-metrics"><div class="metric"><small>Packaging cost</small><strong id="packTotal">—</strong></div><div class="metric"><small>Cost / guest</small><strong id="packPerGuest">—</strong></div><div class="metric"><small>Item lines</small><strong id="packLineCount">—</strong></div></div><p class="demo-help" id="packHint" role="status"></p></section>`;
+ return `<section class="mp-section"><div class="toolbar" style="justify-content:space-between"><div><h3 style="margin:0">Plastics, packaging & disposable cost</h3><p class="demo-help">Enter quantities per 100 booked guests. Whole units round up. Shared items are counted once per event. Change units or add a buffer in Advanced details.</p></div><label>Cost mode<select id="packMode"><option value="manual" ${w.packMode!=='items'?'selected':''}>Manual lump sum</option><option value="items" ${w.packMode==='items'?'selected':''}>Item-wise planner</option></select></label></div><div class="demo-action"><button type="button" class="secondary" id="addStandardPack">Add missing standard items</button><small>8 standard items · ${money(packagingTotals(standardDisposables(),100).total)} per 100 guests</small></div><div id="packManual"><label>Total packaging & disposable cost (₹)<input type="number" id="packManualValue" min="0" max="1000000000" step=".01" value="${esc(w.packManualCost??(w.packMode==='items'?'':w.disposableCost??''))}" placeholder="Enter 0 if none"></label></div><div id="packPanel"><div class="tablewrap"><table class="pack-table"><thead><tr><th>Item</th><th>Purchase unit</th><th>Basis</th><th>Quantity</th><th>Buffer %</th><th>Purchase qty</th><th>₹ / unit</th><th>Total ₹</th><th>Supplier / note</th><th></th></tr></thead><tbody id="packRows">${rows.map(packagingRow).join('')}</tbody></table></div><p class="demo-help">Enter quantity and rate directly on any item. Existing unit, per-guest basis and buffer are shown under quantity; change them in Advanced details. Avoid duplicate expenses.</p></div><div class="demo-metrics"><div class="metric"><small>Packaging cost</small><strong id="packTotal">—</strong></div><div class="metric"><small>Cost / guest</small><strong id="packPerGuest">—</strong></div><div class="metric"><small>Item lines</small><strong id="packLineCount">—</strong></div></div><p class="demo-help" id="packHint" role="status"></p></section>`;
 }
 // Keep the original purchase-unit and buffer inputs for existing estimates.
 function packQuantityContext(unit,basis,buffer){
@@ -1539,6 +1572,8 @@ function readPackaging(pax){
 }
 function drawPackaging(pax){
  const d=readPackaging(pax),items=d.packMode==='items',calc=packagingTotals(d.packRows,pax);
+ const keys=new Set(d.packRows.map(r=>packKey(r.item)));
+ $('addStandardPack').hidden=disposableDefaults.every(([item])=>keys.has(packKey(item)));
  $('packManual').hidden=items;$('packPanel').hidden=!items;$('packManualValue').disabled=items;
  $('packRows').querySelectorAll('input,select,button').forEach(el=>el.disabled=!items);
  for(const [i,tr] of [...$('packRows').rows].entries()){const line=calc.lines[i];syncPackQuantityContext(tr,line);tr.querySelector('[data-pack-qty]').textContent=line?.quantity!=null?Number(line.quantity).toLocaleString('en-IN',{maximumFractionDigits:3}):'—';tr.querySelector('[data-pack-total]').textContent=line?.valid?money(line.total):'—';}
@@ -1547,6 +1582,17 @@ function drawPackaging(pax){
  return d;
 }
 function bindPackaging(pax,preview){
+ $('addStandardPack').onclick=()=>{
+  const current=readPackaging(pax);
+  const used=new Set(current.packRows.map(r=>packKey(r.item)));
+  const missing=standardDisposables().filter(row=>!used.has(packKey(row.item)));
+  if(!missing.length)return;
+  if(current.packRows.length+missing.length>100)return notify('Maximum 100 packaging rows');
+  if(!confirm('Add '+missing.length+' standard items to shared costs? Existing item rates stay unchanged. Item costs replace the manual total. Check for separate meal charges.'))return;
+  $('packMode').value='items';
+  $('packRows').insertAdjacentHTML('beforeend',missing.map(packagingRow).join(''));
+  preview();
+ };
  $('packRows').onclick=e=>{const b=e.target.closest('[data-pack-remove]');if(b){b.closest('tr').remove();preview()}};
  $('packMode').onchange=preview;drawPackaging(pax)
 }
@@ -1876,7 +1922,7 @@ function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax,
       mode.value=activeMode;
       // Promote on first edit. The untouched catalog is never part of a saved cost.
       tbody.insertAdjacentHTML('beforeend',makeRow(name));const row=tbody.lastElementChild,qty=row.querySelector('[data-'+prefix+'="qty"]'),rate=row.querySelector('[data-'+prefix+'="rate"]');
-      qty.value='';rate.value='';
+      if(kind==='staff'){qty.value='';rate.value=''}
       const target=key==='qty'?qty:rate;
       target.value=input.value;
       refresh();render();
