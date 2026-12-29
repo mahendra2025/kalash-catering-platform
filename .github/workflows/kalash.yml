@@ -68,3 +68,14 @@ jobs:
           VERCEL_PROJECT_ID: ${{ steps.customer.outputs.project }}
           TOKEN: ${{ secrets.VERCEL_CUSTOMER_TOKEN || secrets.VERCEL_TOKEN }}
         run: npx --yes vercel@69.10.0 deploy --prod --yes --token "$TOKEN"
+      - name: Deploy Kalash owner sign-in
+        if: steps.access.outputs.ready == 'true'
+        env:
+          VERCEL_PROJECT_ID: prj_h61jFMjpwXVFULxnyo8fQUmLAytu
+          TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          node mobile/build.js "$RUNNER_TEMP/kalash-mobile"
+          cd "$RUNNER_TEMP/kalash-mobile"
+          url=$(npx --yes vercel@69.10.0 deploy --yes --token "$TOKEN")
+          echo "Mobile deployment $url"
+          npx --yes vercel@69.10.0 alias set "$url" kalash-owner-mobile.vercel.app --scope mahendras-projects-bcc52b4a --token "$TOKEN"

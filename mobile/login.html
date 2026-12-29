@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Kalash Caterers | Owner sign in</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f1;color:#183d30;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:20px}
+main{width:min(100%,400px)}header{display:flex;gap:12px;font-weight:700;align-items:center;margin-bottom:24px;font-size:19px}
+header span{font:28px Georgia;background:#194632;color:white;border-radius:12px;padding:10px 14px}
+form{background:white;border:1px solid #dce6df;border-radius:18px;padding:clamp(20px,6vw,32px);box-shadow:0 10px 30px #183d3009}
+h1{font-size:26px;line-height:1.2;margin:0 0 8px}p{font-size:14px;margin:0;color:#566d60}
+label{display:block;font-size:14px;font-weight:600;margin-top:18px}
+input,button{font:inherit;font-size:16px;padding:13px;border-radius:9px;border:1px solid #b5cabd;width:100%;color:inherit;margin-top:6px}
+input{font-weight:400;background:white}button{background:#19503a;color:white;font-weight:650;margin-top:24px;cursor:pointer}
+button:disabled{opacity:.65}#status:not(:empty){color:#943817;margin-top:14px}
+</style></head>
+<body><main><header><span>K</span>Kalash Caterers</header>
+<form method="post" action="/api/cloud">
+<h1>Owner sign in</h1>
+<p>Use your Kalash account to open your dashboard.</p>
+<label>Email<input type="email" name="email" autocomplete="username" maxlength="254" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" maxlength="256" required></label>
+<button>Sign in</button><p id="status" role="alert"></p>
+</form></main>
+<script>
+const form=document.querySelector('form'),statusLine=document.querySelector('#status'),button=form.querySelector('button');
+form.onsubmit=async event=>{
+ event.preventDefault();
+ if(button.disabled)return;
+ button.disabled=true;
+ button.textContent='Signing in…';
+ statusLine.textContent='';
+ try{
+  const response=await fetch('/api/cloud',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'login',email:form.elements.email.value.trim(),password:form.elements.password.value}),cache:'no-store'});
+  if(!response.ok)throw Error(response.status===401?'Check your Kalash email and password.':response.status===403?'This account does not have owner access.':response.status===429?'Please wait before trying again.':'Sign-in is unavailable. Please try again.');
+  form.reset();
+  location.replace('/api/cloud?view=owner');
+ }catch(err){
+  statusLine.textContent=err.name==='TypeError'?'Check your connection and try again.':err.message;
+  button.disabled=false;
+  button.textContent='Sign in';
+ }
+};
+if(location.search==='?signin')statusLine.textContent='Please sign in again. Allow cookies for this site.';
+else if(location.search!=='?login')location.replace('/api/cloud?view=owner');
+</script></body></html>
