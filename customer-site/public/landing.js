@@ -164,13 +164,12 @@ function whatsappMessage(q) {
   q.notes && 'Notes: ' + q.notes, !q.functions && 'Menu:\n' + menu
  ].filter(Boolean).join('\n');
 }
-const whatsappButton = document.createElement('button');
-whatsappButton.type = 'submit';
-whatsappButton.textContent = 'Save & open WhatsApp';
-whatsappButton.style.background = '#126346';
-const hint = document.createElement('p');
-hint.textContent = 'Review your event and menu in WhatsApp, then tap Send to share with Kalash.';
-$('submitEnquiry').after(' ', whatsappButton, hint);
+const submitLabel = $('submitEnquiry').textContent;
+form.addEventListener('input', () => {
+ if (!$('enquiryAction').hidden) return;
+ $('enquiryAction').hidden=false;
+ $('result').hidden=true;
+});
 
 const chat = document.createElement('a');
 chat.className = 'btn';
@@ -184,7 +183,7 @@ draft.onclick = () => draft.select();
 const instructions = document.createElement('p');
 $('ref').after(instructions, draft, chat);
 
-function prepareChat(q, openChat, phone) {
+function prepareChat(q, phone) {
  chat.removeAttribute('href');
  chat.hidden=draft.hidden=true;
  draft.value='';
@@ -205,11 +204,14 @@ function prepareChat(q, openChat, phone) {
   : 'Tap Send in WhatsApp to share your event and menu with Kalash.';
  if (longMenu) url.search = '';
  chat.href = url.href;
- if (openChat && !longMenu) chat.click();
+ if (!longMenu) chat.click();
 }
 let pending=null;
 form.onsubmit=async e=>{
- e.preventDefault();$('error').hidden=true;$('result').hidden=true;if(!form.reportValidity()||$('submitEnquiry').disabled)return;
+ e.preventDefault();
+ if($('enquiryAction').hidden||$('submitEnquiry').disabled)return;
+ $('error').hidden=true;
+ if(!form.reportValidity())return;
  const button=$('submitEnquiry');let q;
  try{
   const f=new FormData(form);if(!f.get('consent'))throw Error('Please confirm your consent');if(f.get('website'))throw Error('Invalid form submission');
@@ -227,15 +229,21 @@ form.onsubmit=async e=>{
    payload.functions=q.functions=input.functions;
    if(new Blob([JSON.stringify(payload)]).size>48000)throw Error('Menu too large. Reduce the number of dishes or send separate enquiries.');
   }
-  button.disabled=true;button.textContent='Sending…';form.inert=true;
+  button.disabled=true;button.textContent='Saving…';form.inert=true;
   const r=await fetch('/api/enquiry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)});
   const v=await r.json();if(!r.ok||!v.ok||v.id!==id)throw Error(v.error||'Cloud submission failed. Retry without changing details.');
-  last=q;pending=null;$('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+(q.functions?' · '+q.functions.length+(q.functions.length===1?' meal · ':' meals · ')+q.functions.reduce((n,f)=>n+f.dishes.length,0)+' dishes':' · '+q.pax+' guests · '+q.selectedDishes.length+' dishes');
-  $('result').hidden=false;form.reset();$('date').min=K.indiaDate();resetMeals();selectedOnly=false;page=1;if(ready)renderDishes();
+  last=q;pending=null;
+  const count=q.functions?q.functions.reduce((n,f)=>n+f.dishes.length,0):q.selectedDishes.length;
+  const scope=q.functions?q.functions.length+(q.functions.length===1?' meal':' meals'):q.pax+' guests';
+  $('ref').textContent='Enquiry reference: '+id.slice(0,8).toUpperCase()+' · '+scope+' · '+count+(count===1?' dish':' dishes');
+  form.reset();$('date').min=K.indiaDate();resetMeals();selectedOnly=false;page=1;if(ready)renderDishes();
   form.inert = false;
-  prepareChat(q, e.submitter === whatsappButton, v.businessWhatsApp);
+  $('enquiryAction').hidden=true;
+  $('result').querySelector('details').open=false;
+  $('result').hidden=false;
+  prepareChat(q, v.businessWhatsApp);
  }catch(err){$('error').textContent=err.message||'Unable to send enquiry. Retry with the same details.';$('error').hidden=false}
- finally{button.disabled=false;button.textContent='Send enquiry';form.inert=false}
+ finally{button.disabled=false;button.textContent=submitLabel;form.inert=false}
 };
 try{
  const old=K.readQueue(localStorage);if(old.length){$('oldEnquiries').hidden=false;$('oldEnquiries').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(K.readQueue(localStorage),null,2)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='kalash-previous-browser-enquiries.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}}
