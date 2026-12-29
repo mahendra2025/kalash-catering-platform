@@ -516,10 +516,10 @@ dialog.estimate-review::backdrop{background:#102e27a6}
 .estimate-fields label{font-size:13px;display:grid;gap:6px}
 .estimate-fields input{min-width:0;width:100%}
 .quote-calc{background:#184838;color:white;border-radius:12px;padding:14px;margin:14px 0;line-height:1.6}
-.chef-plan{margin:12px 0;padding:14px;background:#f1f7f3;border:1px solid #c9dfd2;border-radius:12px;overflow-wrap:anywhere}
+.chef-plan,.pack-starter{margin:12px 0;padding:14px;background:#f1f7f3;border:1px solid #c9dfd2;border-radius:12px;overflow-wrap:anywhere}
 .chef-plan summary{cursor:pointer;color:#19533d;font-weight:600}
-.chef-plan p{margin:7px 0}
-.chef-plan small{display:block;margin-top:6px}
+.chef-plan p,.pack-starter p{margin:7px 0}
+.chef-plan small,.pack-starter small{display:block;margin-top:6px}
 .auto-settings{max-width:820px;scroll-margin-top:90px}
 .auto-settings .rate-needed input{border-color:#b36a23;background:#fffaf1}
 .rate-progress{padding:10px 12px;background:#f2f7f4;border-radius:8px}
@@ -1449,15 +1449,69 @@ function bindManpower(pax,preview){
 /* Packaging / disposables: calculate purchase units, including buffer, without double-counting. */
 const PACK_ITEMS=['Food-grade takeaway container','Food-grade reusable container','Food-safe storage bag','Food-safe wrapping film','Aluminium foil roll','Paper napkins / tissue','Paper food box','Areca leaf plate','Reusable service item','Garbage bag','Other'];
 const PACK_UNITS=['piece','pack','roll','box','kg','bundle'];
+const packStarter=[
+ ['Areca leaf plate',100],['Paper bowl',100],['Paper cup',100],
+ ['Wooden spoon',100],['Paper napkins / tissue',200]
+];
+function packPurchase(r,pax){
+ const qty=Number(r.qty),buffer=Number(r.buffer);
+ if(!PACK_UNITS.includes(r.unit)||!['fixed','guest','hundred'].includes(r.basis)||
+    !Number.isFinite(qty)||qty<=0||qty>1000000||!String(r.buffer??'').trim()||
+    !Number.isFinite(buffer)||buffer<0||buffer>100)return null;
+ if(r.basis!=='fixed'&&(!Number.isInteger(pax)||pax<1||pax>100000))return null;
+ const factor=r.basis==='hundred'?pax/100:r.basis==='guest'?pax:1;
+ const raw=qty*factor*(1+buffer/100);
+ const scale=r.unit==='kg'?1000:1;
+ return Math.ceil(raw*scale-1e-8)/scale;
+}
+function mountPackStarter(tbody,eventPax,functions,activeId){
+ if(!tbody)return;
+ const meal=tbody.id==='mdPackRows';
+ const box=document.createElement('div');
+ box.className='pack-starter';
+ box.innerHTML='<strong>Disposables per 100 guests</strong><p>Suggested quantities · 100 plates, 100 bowls, 100 cups, 100 spoons and 200 napkins.</p><p data-purchase></p><button type="button" class="secondary">Add starter items</button><small>Edit quantities and enter supplier rates below. Use Advanced details for fixed items or extra stock.</small>';
+ if(meal)$('mdPackAdd').closest('.demo-action').before(box);
+ else $('packManual').before(box);
+ const button=box.querySelector('button');
+ const missing=()=>{
+  const names=new Set([...tbody.querySelectorAll('[data-pack="item"]')].map(el=>el.value.trim().toLowerCase()));
+  return packStarter.filter(([name])=>!names.has(name.toLowerCase()));
+ };
+ const update=()=>{
+  const pax=Number(meal?$('mdFunctionForm').elements.pax.value:eventPax);
+  const additions=missing();
+  button.disabled=!additions.length;
+  button.textContent=additions.length?'Add '+additions.length+(additions.length===1?' starter item':' starter items'):'Starter items added';
+  box.querySelector('[data-purchase]').textContent=additions.length?
+   (meal?'This meal':functions.length?'Shared event':'Event')+' · '+(Number.isInteger(pax)&&pax>0&&pax<=100000?
+    pax+' guests · '+additions.map(([item,qty])=>item+' × '+packPurchase({qty,basis:'hundred',unit:'piece',buffer:0},pax)).join(', '):'Enter a valid guest count.'):'Review quantities and rates in the table.';
+ };
+ tbody.updateStarter=update;
+ button.onclick=()=>{
+  const additions=missing();
+  if(!additions.length)return;
+  if(tbody.rows.length+additions.length>100)return notify('Maximum 100 packaging rows');
+  const shared=$('packMode').value==='items';
+  const otherScope=meal?(shared?$('packRows').rows.length:Number($('packManualValue').value)>0):
+   ($('mdPackRows')?.rows.length||functions.some(f=>f.id!==activeId&&f.packRows?.length));
+  if(otherScope&&!confirm('Disposables already exist in another section. Shared and meal quantities are added together. Add these items too?'))return;
+  if(!meal&&!shared&&$('packManualValue').value!==''&&!confirm('Use item costs instead of the manual disposable total? Your manual value stays available in Manual mode.'))return;
+  if(!meal)$('packMode').value='items';
+  const start=tbody.rows.length;
+  for(const [item,qty] of additions)tbody.insertAdjacentHTML('beforeend',packagingRow({item,qty,basis:'hundred',unit:'piece'}));
+  const rate=tbody.rows[start].querySelector('[data-pack="rate"]');
+  rate.dispatchEvent(new Event('input',{bubbles:true}));
+  rate.focus();
+ };
+ update();
+}
 function packagingTotals(rows,pax){
  if(!Array.isArray(rows)||rows.length>100)return {valid:false,total:null,lines:[]};
  const num=v=>v!==null&&v!==undefined&&String(v).trim()!==''?Number(v):NaN;
  const lines=rows.map(r=>{
-  const quantity=num(r?.qty),rate=num(r?.rate),buffer=num(r?.buffer);
-  const valid=!!r&&typeof r.item==='string'&&r.item.trim().length>0&&r.item.length<=120&&PACK_UNITS.includes(r.unit)&&['fixed','guest'].includes(r.basis)&&typeof r.note==='string'&&r.note.length<=160&&Number.isFinite(quantity)&&quantity>0&&quantity<=1000000&&Number.isFinite(buffer)&&buffer>=0&&buffer<=100&&Number.isFinite(rate)&&rate>=0&&rate<=1000000&&Math.abs(rate*100-Math.round(rate*100))<0.00001&&(r.basis==='fixed'||Number.isInteger(pax)&&pax>0&&pax<=100000);
-  if(!valid)return {valid:false,quantity:null,total:null};
-  const raw=quantity*(r.basis==='guest'?pax:1)*(1+buffer/100);
-  const purchase=r.unit==='kg'?Math.ceil(raw*1000-1e-8)/1000:Math.ceil(raw-1e-8);
+  const purchase=r?packPurchase(r,pax):null,rate=num(r?.rate);
+  const valid=purchase!==null&&typeof r.item==='string'&&r.item.trim().length>0&&r.item.length<=120&&typeof r.note==='string'&&r.note.length<=160&&Number.isFinite(rate)&&rate>=0&&rate<=1000000&&Math.abs(rate*100-Math.round(rate*100))<0.00001;
+  if(!valid)return {valid:false,quantity:purchase,total:null};
   const total=Math.round(purchase*rate*100)/100;
   return {valid:Number.isFinite(total)&&total<=1e9,quantity:purchase,total};
  });
@@ -1473,9 +1527,9 @@ function packagingMarkup(w){
 }
 // Keep the original purchase-unit and buffer inputs for existing estimates.
 function packQuantityContext(unit,basis,buffer){
- return (unit||'piece')+(basis==='guest'?' / guest':'')+(Number(buffer)>0?' · +'+Number(buffer)+'% buffer':'')
+ return (unit||'piece')+(basis==='guest'?' / guest':basis==='hundred'?' / 100 guests':'')+(Number(buffer)>0?' · +'+Number(buffer)+'% buffer':'')
 }
-function syncPackQuantityContext(tr){const label=tr.querySelector('[data-pack-context]');if(label)label.textContent=packQuantityContext(tr.querySelector('[data-pack="unit"]')?.value,tr.querySelector('[data-pack="basis"]')?.value,tr.querySelector('[data-pack="buffer"]')?.value)}
+function syncPackQuantityContext(tr,line){const label=tr.querySelector('[data-pack-context]');if(label)label.textContent=packQuantityContext(tr.querySelector('[data-pack="unit"]')?.value,tr.querySelector('[data-pack="basis"]')?.value,tr.querySelector('[data-pack="buffer"]')?.value)+(line?.quantity!=null&&tr.querySelector('[data-pack="basis"]').value==='hundred'?' · Buy '+line.quantity:'')}
 function simplifyPackTable(tbody){
  if(!tbody)return;const table=tbody.closest('table');if(!table||table.classList.contains('pack-simple'))return;
  table.classList.add('pack-simple');const toggle=document.createElement('button');toggle.type='button';toggle.className='secondary pack-details-toggle';toggle.textContent='Advanced details';toggle.setAttribute('aria-expanded','false');
@@ -1485,7 +1539,7 @@ function simplifyPackTable(tbody){
 }
 function packagingRow(r={}){
  const opt=(a,key)=>a.map(x=>`<option ${r[key]===x?'selected':''}>${esc(x)}</option>`).join('');
- return `<tr><td><input data-pack="item" list="packNames" maxlength="120" required aria-label="Item name" value="${esc(r.item??'')}" placeholder="Item"></td><td><select data-pack="unit" aria-label="Purchase unit">${opt(PACK_UNITS,'unit')}</select></td><td><select data-pack="basis" aria-label="Quantity basis"><option value="fixed" ${r.basis!=='guest'?'selected':''}>Fixed</option><option value="guest" ${r.basis==='guest'?'selected':''}>Per guest</option></select></td><td><input data-pack="qty" type="number" min=".001" max="1000000" step=".001" required value="${esc(r.qty??1)}" aria-label="Quantity"><small class="pack-qty-context" data-pack-context>${esc(packQuantityContext(r.unit,r.basis,r.buffer))}</small></td><td><input data-pack="buffer" type="number" min="0" max="100" step=".1" required value="${esc(r.buffer??0)}" aria-label="Buffer percentage"></td><td data-pack-qty>—</td><td><input data-pack="rate" type="number" min="0" max="1000000" step=".01" required value="${esc(r.rate??'')}" placeholder="Rate" aria-label="Rate per unit"></td><td data-pack-total>—</td><td><input data-pack="note" maxlength="160" value="${esc(r.note??'')}" placeholder="Optional" aria-label="Supplier or note"></td><td><button type="button" class="secondary" data-pack-remove aria-label="Remove item">×</button></td></tr>`;
+ return `<tr><td><input data-pack="item" list="packNames" maxlength="120" required aria-label="Item name" value="${esc(r.item??'')}" placeholder="Item"></td><td><select data-pack="unit" aria-label="Purchase unit">${opt(PACK_UNITS,'unit')}</select></td><td><select data-pack="basis" aria-label="Quantity basis"><option value="fixed" ${!['guest','hundred'].includes(r.basis)?'selected':''}>Fixed</option><option value="guest" ${r.basis==='guest'?'selected':''}>Per guest</option><option value="hundred" ${r.basis==='hundred'?'selected':''}>Per 100 guests</option></select></td><td><input data-pack="qty" type="number" min=".001" max="1000000" step=".001" required value="${esc(r.qty??1)}" aria-label="Quantity"><small class="pack-qty-context" data-pack-context>${esc(packQuantityContext(r.unit,r.basis,r.buffer))}</small></td><td><input data-pack="buffer" type="number" min="0" max="100" step=".1" required value="${esc(r.buffer??0)}" aria-label="Buffer percentage"></td><td data-pack-qty>—</td><td><input data-pack="rate" type="number" min="0" max="1000000" step=".01" required value="${esc(r.rate??'')}" placeholder="Rate" aria-label="Rate per unit"></td><td data-pack-total>—</td><td><input data-pack="note" maxlength="160" value="${esc(r.note??'')}" placeholder="Optional" aria-label="Supplier or note"></td><td><button type="button" class="secondary" data-pack-remove aria-label="Remove item">×</button></td></tr>`;
 }
 function readPackaging(pax){
  const mode=$('packMode').value,rows=[...$('packRows').rows].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-pack]')].map(el=>[el.dataset.pack,el.validity.badInput?'':el.value])));
@@ -1493,10 +1547,11 @@ function readPackaging(pax){
  return {packMode:mode,packRows:rows,packManualCost:manual,disposableCost:total===null?'':total};
 }
 function drawPackaging(pax){
+ $('packRows').updateStarter?.();
  const d=readPackaging(pax),items=d.packMode==='items',calc=packagingTotals(d.packRows,pax);
  $('packManual').hidden=items;$('packPanel').hidden=!items;$('packManualValue').disabled=items;
  $('packRows').querySelectorAll('input,select,button').forEach(el=>el.disabled=!items);
- for(const [i,tr] of [...$('packRows').rows].entries()){const line=calc.lines[i];syncPackQuantityContext(tr);tr.querySelector('[data-pack-qty]').textContent=line?.valid?Number(line.quantity).toLocaleString('en-IN',{maximumFractionDigits:3}):'—';tr.querySelector('[data-pack-total]').textContent=line?.valid?money(line.total):'—';}
+ for(const [i,tr] of [...$('packRows').rows].entries()){const line=calc.lines[i];syncPackQuantityContext(tr,line);tr.querySelector('[data-pack-qty]').textContent=line?.quantity!=null?Number(line.quantity).toLocaleString('en-IN',{maximumFractionDigits:3}):'—';tr.querySelector('[data-pack-total]').textContent=line?.valid?money(line.total):'—';}
  const total=packagingExpense(d,pax);$('packTotal').textContent=total===null?'—':money(total);updatePermanentCostIndex('pack',total,pax);$('packMode').closest('.costing-workspace')?.costingCatalogUpdate?.();$('packPerGuest').textContent=total===null||pax<1?'—':money(total/pax);$('packLineCount').textContent=items?d.packRows.length:'—';
  $('packHint').textContent=total===null?'Enter valid quantities and supplier rates.':items?'Item-wise packaging total included once in the event estimate.':'Manual packaging cost included once in the event estimate.';
  return d;
@@ -1845,6 +1900,8 @@ function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax,
  simplifyStaffTable(panel.querySelector('#staffRows'));simplifyStaffTable(panel.querySelector('#staffScheduleRows'),true);
  const staffCatalog=addCatalog('staff',MANPOWER_ROLES.filter(role=>role!=='General staff'),'staffRows','staffMode','roles','data-mp="role"',5,name=>manpowerRowMarkup({role:name}),()=>{drawManpower(Number(eventPax));panel.querySelector('#staffMode').dispatchEvent(new Event('change',{bubbles:true}));});
  simplifyPackTable(panel.querySelector('#packRows'));simplifyPackTable(panel.querySelector('#mdPackRows'));
+ mountPackStarter(panel.querySelector('#packRows'),eventPax,functions,activeId);
+ mountPackStarter(panel.querySelector('#mdPackRows'),eventPax,functions,activeId);
  const packCatalog=addCatalog('pack',PACK_ITEMS,'packRows','packMode','items','data-pack="item"',8,name=>packagingRow({item:name,unit:'piece',basis:'fixed'}),()=>{drawPackaging(Number(eventPax));panel.querySelector('#packMode').dispatchEvent(new Event('change',{bubbles:true}));});
  const showCatalogs=()=>{for(const id of ['staffRolePanel','packPanel']){const el=panel.querySelector('#'+id);if(el)el.classList.add('three-index-always-visible')}staffCatalog?.();packCatalog?.()};
  panel.costingCatalogUpdate=showCatalogs;showCatalogs();
@@ -2004,7 +2061,7 @@ function renderMultiEvent(c){
  function previewExpenses(){drawManpower(x.pax);drawPackaging(x.pax)}
  bindManpower(x.pax,previewExpenses);bindPackaging(x.pax,previewExpenses);$('mdExpenses').oninput=previewExpenses;$('mdExpenses').onsubmit=e=>{e.preventDefault();if(costStage&&active&&costingFormFingerprint($('mdFunctionForm'))!==initialFunctionDraft&&!saveFunction(true))return;if(saveExpenses()){render();notify('Shared expenses saved')}};
  const readPacks=()=>[...$('mdPackRows').rows].map(tr=>Object.fromEntries([...tr.querySelectorAll('[data-pack]')].map(el=>[el.dataset.pack,el.validity.badInput?'':el.value])));
- function packPreview(){if(!active)return;const packs=readPacks(),q=packagingTotals(packs,Number($('mdFunctionForm').elements.pax.value));for(const [i,tr] of [...$('mdPackRows').rows].entries()){const l=q.lines[i];syncPackQuantityContext(tr);tr.querySelector('[data-pack-qty]').textContent=l?.valid?l.quantity:'—';tr.querySelector('[data-pack-total]').textContent=l?.valid?money(l.total):'—'}$('mdPackTotal').textContent=q.valid?'Function packaging total: '+money(q.total):'Complete packaging quantities and rates.'}
+ function packPreview(){if(!active)return;$('mdPackRows').updateStarter?.();const packs=readPacks(),q=packagingTotals(packs,Number($('mdFunctionForm').elements.pax.value));for(const [i,tr] of [...$('mdPackRows').rows].entries()){const l=q.lines[i];syncPackQuantityContext(tr,l);tr.querySelector('[data-pack-qty]').textContent=l?.quantity!=null?l.quantity:'—';tr.querySelector('[data-pack-total]').textContent=l?.valid?money(l.total):'—'}$('mdPackTotal').textContent=q.valid?'Function packaging total: '+money(q.total):'Complete packaging quantities and rates.'}
  function functionDraftCost(f,active,items){
  const data=Object.fromEntries(new FormData(f)),next={...active,...data,pax:Number(data.pax),dishSupply:readDishSupply(f,items),manualRates:readIngredientOverrides(f,'data-mf-rate',items)};
  if(next.menu!==active.menu)return null;

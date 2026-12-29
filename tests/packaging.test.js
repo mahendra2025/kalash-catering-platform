@@ -7,3 +7,19 @@ test('packaging totals, purchase rounding and guest count',()=>{let p=ctx.packag
 test('reject blank rate, invalid qty/buffer/unit and excessive costs',()=>{for(const invalid of [{rate:''},{qty:'0'},{rate:'-1'},{buffer:'101'},{unit:'unknown'},{item:''},{rate:'1.001'}])assert.equal(ctx.packagingTotals([{...rows[0],...invalid}],500).valid,false);assert.equal(ctx.packagingTotals(rows,0).valid,false)});
 test('actual costing uses packaging exactly once with manpower and margin',()=>{const x={pax:500,snap:{rows:[{name:'Test dish',cat:'Main',rate:70}],grocery:{items:[]}},work:{staffCost:25000,gasCost:3500,packMode:'items',packRows:rows,disposableCost:99999,transportCost:3000,otherCost:5000,margin:30}};const p=ctx.demoCompute(x);assert.equal(p.complete,true);assert.equal(p.extra,39687.5);assert.equal(p.total,74687.5);assert.equal(p.rate,213.40);assert.equal(p.quotation,106700);x.work.packRows=[{...rows[0],rate:''}];assert.equal(ctx.demoCompute(x).complete,false)});
 test('item mode integrated in UI and script parses',()=>{assert.ok(html.includes('bindPackaging(x.pax,preview)'));assert.ok(html.includes('readPackaging(x.pax)'));assert.ok(html.includes('id="opsCost"'));for(const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))new vm.Script(m[1]);});
+
+test('100-guest quantities scale before buffer and final purchase rounding',()=>{
+ const item={...rows[0],basis:'hundred',qty:120,buffer:0,rate:'2.50'};
+ for(const [pax,purchase] of [[50,60],[100,120],[101,122],[150,180],[500,600]]){
+  const p=ctx.packagingTotals([item],pax);
+  assert.equal(p.lines[0].quantity,purchase);
+  assert.equal(p.total,purchase*2.5);
+ }
+ assert.equal(ctx.packagingTotals([{...item,buffer:10}],150).lines[0].quantity,198);
+ assert.equal(ctx.packagingTotals([{...item,qty:1.25,unit:'kg'}],101).lines[0].quantity,1.263);
+ const pending=ctx.packagingTotals([{...item,rate:''}],150);
+ assert.equal(pending.lines[0].quantity,180);
+ assert.equal(pending.total,null);
+ assert.equal(ctx.packagingTotals([item],0).valid,false);
+ assert.equal(ctx.packagingTotals([{...item,basis:'bad'}],100).valid,false);
+});
