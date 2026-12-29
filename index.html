@@ -768,8 +768,54 @@ function priceOpenEnquiry(x,r){
  else delete w.autoAmounts;
  x.work=w;
 }
+function generatedStaffIntact(w){
+ const stamp=w.autoStaff, row=w.staffRows?.[0];
+ return !!stamp&&w.staffMode==='roles'&&w.staffRows?.length===1&&row?.role==='General staff'&&
+  Number(row.qty)===stamp.qty&&Number(row.shifts)===1&&String(row.rate??'').trim()!==''&&Number(row.rate)===stamp.rate&&
+  !row.note&&Number(w.staffCost)===stamp.total;
+}
+function fillStaffIndex(x,rates){
+ const w=x.work||{};
+ if(!['New','Contacted','Follow-up'].includes(x.status)||w.approved||w.multi?.approved||w.billing||x.clientShare)return;
+ if(w.autoStaff&&!generatedStaffIntact(w)){
+  // A user edit, deletion or mode change takes ownership of the estimate.
+  delete w.autoStaff;
+  return;
+ }
+ if(w.staffScheduleRows?.length||w.staffMode==='schedule')return;
+ if(!w.autoStaff){
+  if(w.staffMode==='roles'||w.staffRows?.length)return;
+  const fromAuto=w.autoAmounts?.staffCost;
+  for(const value of [w.staffCost,w.staffManualCost]){
+   if(value!=null&&String(value).trim()!==''&&Number(value)!==fromAuto)return;
+  }
+ }
+ const plan=ratePlan(rates,Number(x.pax));
+ if(!plan)return;
+ if(plan.staff>10000||plan.amounts.staffCost>1e9){
+  // Never leave an old generated amount on a draft outside the planner limits.
+  if(w.autoStaff){
+   w.staffRows=[];w.staffCost=w.staffManualCost='';delete w.autoStaff;
+  }
+  return;
+ }
+ const total=plan.amounts.staffCost;
+ w.staffCost=w.staffManualCost=total;
+ if(plan.staff===0){
+  if(w.autoStaff){w.staffRows=[];w.staffMode='manual';delete w.autoStaff}
+  w.autoAmounts={...w.autoAmounts,staffCost:0};
+ }else{
+  w.staffMode='roles';
+  w.staffRows=[{role:'General staff',qty:String(plan.staff),shifts:'1',rate:String(rates.wage),note:''}];
+  w.autoStaff={qty:plan.staff,rate:rates.wage,total,group:rates.group,people:rates.people};
+ }
+ x.work=w;
+}
 function priceDrafts(){
- if(db.autoCost)for(const x of db.leads)priceOpenEnquiry(x,db.autoCost);
+ if(db.autoCost)for(const x of db.leads){
+  priceOpenEnquiry(x,db.autoCost);
+  fillStaffIndex(x,db.autoCost);
+ }
 }
 function businessContactSetup(container){
  if(!cloudMode)return;
@@ -813,12 +859,12 @@ function rateSetup(container){
  const section=document.createElement('section');
  section.className='panel auto-settings';
  section.innerHTML=`<span class="workspace-kicker">OWNER SETTINGS</span><h2>Automatic costing</h2>
- <p>Set rates once for single-event enquiries. Full groups are charged even when partially filled. Use 0 for costs you do not charge.</p>
+ <p>Set rates once for single-event enquiries. Multi-function events use the staffing rule once for the booked guest count. Full groups are charged even when partially filled. Use 0 for costs you do not charge.</p>
  <form><p class="rate-progress" role="status"></p><div class="estimate-fields">${autoFields.map(([k,label,min,max])=>'<label>'+label+'<input required type="number" name="'+k+'" min="'+min+'" max="'+max+'" step="'+(['group','people'].includes(k)?1:0.01)+'" placeholder="Required" value="'+esc(rates[k]??'')+'"></label>').join('')}</div>
  <label>Preview guests<input type="number" min="1" max="100000" step="1" value="100" id="previewGuests"></label>
  <div class="quote-calc" aria-live="polite"></div>
  <p>Food comes from the selected menu. Selling price = total cost ÷ (1 − margin). The per-guest rate rounds up to the next paisa.</p>
- <p>Saving updates open estimates. Manual costs, staff schedules, itemised packaging, approved quotes and confirmed bookings stay unchanged.</p>
+ <p>Saving updates open estimates. Manual costs, edited staff rows, staff schedules, itemised packaging, approved quotes and confirmed bookings stay unchanged.</p>
  <div class="toolbar"><button type="submit">Save rates & calculate</button><button type="button" class="secondary" data-back>Enquiries</button></div></form>`;
  container.prepend(section);
  const form=section.querySelector('form'),output=form.querySelector('.quote-calc');
@@ -855,7 +901,7 @@ function autoExplanation(x){
  if(!plan||!a)return '';
  const r=db.autoCost;
  const labels=[];
- if(Object.hasOwn(a,'staffCost'))labels.push(plan.staff+' staff × '+money(r.wage));
+ if(generatedStaffIntact(x.work)||Object.hasOwn(a,'staffCost'))labels.push(plan.staff+' staff × '+money(r.wage));
  if(Object.hasOwn(a,'gasCost'))labels.push('Gas '+money(r.gas)+'/guest');
  if(Object.hasOwn(a,'disposableCost'))labels.push('Disposables '+money(r.supplies)+'/guest');
  return '<p class="auto-note">Automatic estimate'+(labels.length?' · '+labels.join(' · '):'')+'<br>Check transport for this venue. Edits apply to this enquiry only.</p>';
@@ -1274,7 +1320,7 @@ function demoText(rows){const groups=new Map();for(const r of rows){if(!groups.h
 const expFields=[['staffCost','Manpower cost'],['gasCost','Gas cost'],['disposableCost','Disposables cost'],['transportCost','Transport cost'],['otherCost','Other cost']];
 function parseDemoNum(v,max=1e9){if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=max?roundDemo(n):null;}
 /* Structured manpower costing: manual totals remain compatible with existing events. */
-const MANPOWER_ROLES=['Rasoya / Chef','Helper','Massi','Waiter','Tie Waiter','Pyaro','Model','CC Boys','Rojiya','Ghati','Cleaning','Supervisor','Other'];
+const MANPOWER_ROLES=['Rasoya / Chef','Helper','Massi','Waiter','Tie Waiter','Pyaro','Model','CC Boys','Rojiya','Ghati','Cleaning','Supervisor','Other','General staff'];
 function manpowerTotals(rows){
  if(!Array.isArray(rows)||rows.length>100)return {valid:false,total:null,headcount:0,shifts:0,lines:[]};
  const lines=rows.map(r=>{
@@ -1343,7 +1389,7 @@ function manpowerExpense(w){
 }
 function manpowerMarkup(w,pax,date){
  const rows=Array.isArray(w.staffRows)?w.staffRows:[];
- return `<section class="mp-section"><div class="toolbar" style="justify-content:space-between"><div><h3 style="margin:0">Manpower cost planner</h3><p class="demo-help" style="margin:5px 0">Use a manual total, role-wise estimate, or multi-day staffing schedule. Rates are editable per staff member per paid shift.</p></div><label>Cost mode<select id="staffMode"><option value="manual" ${!['roles','schedule'].includes(w.staffMode)?'selected':''}>Manual lump sum</option><option value="roles" ${w.staffMode==='roles'?'selected':''}>Role-wise planner</option><option value="schedule" ${w.staffMode==='schedule'?'selected':''}>Multi-day / function-wise planner</option></select></label></div><div id="staffManual"><label>Total manpower cost (₹)<input type="number" min="0" max="1000000000" step="0.01" id="staffManualValue" value="${esc(w.staffManualCost??(['roles','schedule'].includes(w.staffMode)?'':w.staffCost??''))}" placeholder="Enter 0 if none"></label></div><div id="staffRolePanel"><div class="demo-action"><button type="button" id="staffAdd">+ Add staff role</button><button type="button" class="secondary" id="staffTemplate">Add standard roles</button></div><div class="tablewrap"><table class="mp-table"><thead><tr><th>Role</th><th>Staff</th><th>Shifts / person</th><th>Rate / shift (₹)</th><th>Total</th><th>Vendor / note</th><th></th></tr></thead><tbody id="staffRows">${rows.map(manpowerRowMarkup).join('')}</tbody></table></div><p class="demo-help">Enter quantity and rate directly on any role. Change shifts and notes in Advanced details. For multiple days, include all paid shifts without duplicate charges.</p></div>${scheduleMarkup(w,date)}<div class="demo-metrics"><div class="metric"><small>Assigned staff</small><strong id="staffPeople">—</strong></div><div class="metric"><small>Staff-shifts</small><strong id="staffShifts">—</strong></div><div class="metric"><small>Total manpower</small><strong id="staffTotal">—</strong></div><div class="metric"><small>Manpower / guest</small><strong id="staffPerGuest">—</strong></div></div><p class="demo-help" id="staffHint" role="status"></p></section>`;
+ return `<section class="mp-section"><div class="toolbar" style="justify-content:space-between"><div><h3 style="margin:0">Manpower cost planner</h3><p class="demo-help" style="margin:5px 0">Use a manual total, role-wise estimate, or multi-day staffing schedule. Rates are editable per staff member per paid shift.</p></div><label>Cost mode<select id="staffMode"><option value="manual" ${!['roles','schedule'].includes(w.staffMode)?'selected':''}>Manual lump sum</option><option value="roles" ${w.staffMode==='roles'?'selected':''}>Role-wise planner</option><option value="schedule" ${w.staffMode==='schedule'?'selected':''}>Multi-day / function-wise planner</option></select></label></div>${generatedStaffIntact(w)?`<p class="auto-note" id="staffAutoNote">${esc(pax)} booked guests · ${esc(w.autoStaff.people)} staff per ${esc(w.autoStaff.group)} guests, rounded up by group. One shared shift · ${esc(w.autoStaff.qty)} × ${money(w.autoStaff.rate)} = ${money(w.autoStaff.total)}. Edit this row to change the estimate. Additional roles increase the total.</p>`:''}<div id="staffManual"><label>Total manpower cost (₹)<input type="number" min="0" max="1000000000" step="0.01" id="staffManualValue" value="${esc(w.staffManualCost??(['roles','schedule'].includes(w.staffMode)?'':w.staffCost??''))}" placeholder="Enter 0 if none"></label></div><div id="staffRolePanel"><div class="demo-action"><button type="button" id="staffAdd">+ Add staff role</button><button type="button" class="secondary" id="staffTemplate">Add standard roles</button></div><div class="tablewrap"><table class="mp-table"><thead><tr><th>Role</th><th>Staff</th><th>Shifts / person</th><th>Rate / shift (₹)</th><th>Total</th><th>Vendor / note</th><th></th></tr></thead><tbody id="staffRows">${rows.map(manpowerRowMarkup).join('')}</tbody></table></div><p class="demo-help">Enter quantity and rate directly on any role. Change shifts and notes in Advanced details. For multiple days, include all paid shifts without duplicate charges.</p></div>${scheduleMarkup(w,date)}<div class="demo-metrics"><div class="metric"><small>Assigned staff</small><strong id="staffPeople">—</strong></div><div class="metric"><small>Staff-shifts</small><strong id="staffShifts">—</strong></div><div class="metric"><small>Total manpower</small><strong id="staffTotal">—</strong></div><div class="metric"><small>Manpower / guest</small><strong id="staffPerGuest">—</strong></div></div><p class="demo-help" id="staffHint" role="status"></p></section>`;
 }
 function staffShiftContext(shifts){const n=Number(shifts);return String(shifts??'').trim()&&Number.isFinite(n)&&n>0?n+' paid shift'+(n===1?'':'s')+' / person':'Enter paid shifts'}
 function syncStaffShiftContext(tr,prefix){const label=tr.querySelector('[data-staff-shift-context]');if(label)label.textContent=staffShiftContext(tr.querySelector('[data-'+prefix+'="shifts"]')?.value)}
@@ -1384,8 +1430,15 @@ function drawManpower(pax){
 function bindManpower(pax,preview){
  const add=(r={})=>{if($('staffRows').rows.length>=100){notify('Maximum 100 staff rows');return;}$('staffRows').insertAdjacentHTML('beforeend',manpowerRowMarkup(r));};
  $('staffAdd').onclick=()=>{add({role:'Waiter'});preview();};
- $('staffTemplate').onclick=()=>{const existing=new Set([...$('staffRows').querySelectorAll('[data-mp="role"]')].map(e=>e.value));for(const role of MANPOWER_ROLES)if(!existing.has(role))add({role});preview()};
+ $('staffTemplate').onclick=()=>{const existing=new Set([...$('staffRows').querySelectorAll('[data-mp="role"]')].map(e=>e.value));for(const role of MANPOWER_ROLES)if(role!=='General staff'&&!existing.has(role))add({role});preview()};
  $('staffRows').onclick=e=>{const btn=e.target.closest('[data-mp-remove]');if(btn){btn.closest('tr').remove();preview()}};
+ const note=$('staffAutoNote');
+ if(note){
+  const hide=()=>{note.hidden=true};
+  $('staffMode').addEventListener('change',hide);
+  $('staffRows').addEventListener('input',hide);
+  new MutationObserver(hide).observe($('staffRows'),{childList:true});
+ }
  bindSchedule(preview);$('staffMode').onchange=preview;drawManpower(pax);
 }
 
@@ -1722,7 +1775,7 @@ function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax}
  };
  // Always show the existing role and item tables; inactive controls remain disabled by the existing mode logic.
  simplifyStaffTable(panel.querySelector('#staffRows'));simplifyStaffTable(panel.querySelector('#staffScheduleRows'),true);
- const staffCatalog=addCatalog('staff',MANPOWER_ROLES,'staffRows','staffMode','roles','data-mp="role"',5,name=>manpowerRowMarkup({role:name}),()=>{drawManpower(Number(eventPax));panel.querySelector('#staffMode').dispatchEvent(new Event('change',{bubbles:true}));});
+ const staffCatalog=addCatalog('staff',MANPOWER_ROLES.filter(role=>role!=='General staff'),'staffRows','staffMode','roles','data-mp="role"',5,name=>manpowerRowMarkup({role:name}),()=>{drawManpower(Number(eventPax));panel.querySelector('#staffMode').dispatchEvent(new Event('change',{bubbles:true}));});
  simplifyPackTable(panel.querySelector('#packRows'));simplifyPackTable(panel.querySelector('#mdPackRows'));
  const packCatalog=addCatalog('pack',PACK_ITEMS,'packRows','packMode','items','data-pack="item"',8,name=>packagingRow({item:name,unit:'piece',basis:'fixed'}),()=>{drawPackaging(Number(eventPax));panel.querySelector('#packMode').dispatchEvent(new Event('change',{bubbles:true}));});
  const showCatalogs=()=>{for(const id of ['staffRolePanel','packPanel']){const el=panel.querySelector('#'+id);if(el)el.classList.add('three-index-always-visible')}staffCatalog?.();packCatalog?.()};

@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const {validSnapshot} = require('../lib/cloud');
 const html = require('node:fs').readFileSync(require.resolve('../index.html'),'utf8');
 const source = html.slice(html.indexOf('const autoFields='),html.indexOf('function priceDrafts('));
-const {priceOpenEnquiry,ratePlan,missingAutoFields} = new Function('isMulti','roundDemo',
-  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields}')(x=>x.multi,n=>Math.round(n*100)/100);
+const {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex} = new Function('isMulti','roundDemo',
+  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex}')(x=>x.multi,n=>Math.round(n*100)/100);
 const rates = {group:50,people:2,wage:500,gas:5.25,supplies:4,trip:800,other:200,margin:20};
 
 test('staff rounds up by group, fixed charges apply once',()=>{
@@ -60,4 +60,47 @@ test('missing rates distinguish explicit zero from blank inputs and preserve the
  assert.equal(missingAutoFields().length,8);
  assert.equal(missingAutoFields(rates).length,0);
  assert.equal(entered.gas,'0');
+});
+
+function reprice(x,config=rates){
+  priceOpenEnquiry(x,config);
+  fillStaffIndex(x,config);
+}
+test('one general staffing row follows the guest count and wage until edited',()=>{
+  const x={status:'New',pax:101};
+  reprice(x);
+  assert.deepEqual(x.work.staffRows,[{role:'General staff',qty:'6',shifts:'1',rate:'500',note:''}]);
+  x.pax=100;
+  reprice(x,{...rates,wage:550});
+  assert.equal(x.work.staffCost,2200);
+  assert.equal(x.work.staffRows.length,1);
+  x.work.staffRows[0].qty='5';
+  x.work.staffCost=2750;
+  reprice(x);
+  reprice(x);
+  assert.equal(x.work.staffCost,2750);
+  assert.equal(x.work.staffRows[0].qty,'5');
+  assert.equal(x.work.autoStaff,undefined);
+});
+test('shared staffing applies once per booking and follows zero staff settings',()=>{
+  const x={status:'New',multi:true,pax:100,work:{multi:{enabled:true,functions:[{},{}]}}};
+  reprice(x);
+  assert.equal(x.work.staffCost,2000);
+  assert.equal(x.work.gasCost,undefined);
+  reprice(x,{...rates,people:0});
+  assert.equal(x.work.staffCost,0);
+  assert.deepEqual(x.work.staffRows,[]);
+  reprice(x);
+  assert.equal(x.work.staffCost,2000);
+});
+test('staff index leaves manual, scheduled, approved and confirmed records alone',()=>{
+  for(const work of [{staffCost:0},{staffManualCost:800},{staffMode:'roles',staffRows:[]},
+    {staffMode:'schedule'},{staffScheduleRows:[{}]},{multi:{approved:{}}},{approved:{}},{billing:{}}]){
+    const before=structuredClone(work);
+    fillStaffIndex({work,pax:100,status:'New'},rates);
+    assert.deepEqual(work,before);
+  }
+  const x={status:'Confirmed',work:{},pax:100};
+  fillStaffIndex(x,rates);
+  assert.deepEqual(x.work,{});
 });
