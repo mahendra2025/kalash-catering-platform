@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const {validSnapshot} = require('../lib/cloud');
 const html = require('node:fs').readFileSync(require.resolve('../index.html'),'utf8');
 const source = html.slice(html.indexOf('const autoFields='),html.indexOf('function priceDrafts('));
-const {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost} = new Function('isMulti','roundDemo',
-  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost}')(x=>x.multi,n=>Math.round(n*100)/100);
+const {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost,updateGasDefault} = new Function('isMulti','roundDemo',
+  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost,updateGasDefault}')(x=>x.multi,n=>Math.round(n*100)/100);
 const rates = {group:50,people:2,wage:500,gas:5.25,supplies:4,trip:800,other:200,margin:20};
 
 test('staff rounds up by group, fixed charges apply once',()=>{
@@ -108,12 +108,12 @@ test('staff index leaves manual, scheduled, approved and confirmed records alone
 test('gas scales by exact booked guests once across meals, even without staffing rates',()=>{
  const x={pax:100,status:'New',work:{multi:{enabled:true,functions:[{},{}]}}};
  fillGasCost(x);
- assert.equal(x.work.gasCost,15000);
+ assert.equal(x.work.gasCost,9000);
  x.pax=101;
  fillGasCost(x);
- assert.equal(x.work.gasCost,15150);
- assert.equal(gasEstimate(null,101).kg,60.6);
- assert.equal(gasEstimate(null,500).cost,75000);
+ assert.equal(x.work.gasCost,9090);
+ assert.equal(gasEstimate(null,101).kg,36.36);
+ assert.equal(gasEstimate(null,500).cost,45000);
  assert.equal(gasEstimate(null,0),null);
  x.work.gasCost=0;
  fillGasCost(x);
@@ -139,5 +139,21 @@ test('saved kg settings validate and reprice only generated gas costs',()=>{
  assert.equal(x.work.gasCost,400);
  for(const pricePerKg of [0,-1,250.001,'250',null]){
   assert.equal(validSnapshot({...snapshot,autoCost:{...autoCost,gasPlan:{kgPer100:60,pricePerKg}}}),false);
+ }
+});
+
+test('old default moves to 36 kg per 100 once and respects later settings',()=>{
+ const r={...rates,gas:150,gasPlan:{kgPer100:60,pricePerKg:250}};
+ updateGasDefault(r);
+ assert.equal(r.gas,90);
+ assert.equal(ratePlan(r,150).amounts.gasCost,13500);
+ assert.ok(validSnapshot({profile:{},leads:[],customers:[],autoCost:r}));
+ const open={status:'New',pax:100,work:{autoAmounts:{gasCost:15000},gasCost:15000}};
+ priceOpenEnquiry(open,r);
+ assert.equal(open.work.gasCost,9000);
+ for(const gasPlan of [{version:2,kgPer100:60,pricePerKg:250},{kgPer100:40,pricePerKg:250},{kgPer100:60,pricePerKg:200}]){
+  const settings={gasPlan};
+  updateGasDefault(settings);
+  assert.equal(settings.gasPlan,gasPlan);
  }
 });

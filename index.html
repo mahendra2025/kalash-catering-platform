@@ -817,7 +817,7 @@ function fillStaffIndex(x,rates){
  x.work=w;
 }
 function gasEstimate(rates,pax){
- const {kgPer100=60,pricePerKg=250}=rates?.gasPlan||{};
+ const {kgPer100=36,pricePerKg=250}=rates?.gasPlan||{};
  if(!Number.isInteger(pax)||pax<1||pax>100000||![kgPer100,pricePerKg].every(n=>Number.isFinite(n)&&n>=0&&n<=100000))return null;
  const kg=Math.round(kgPer100*100)*pax/10000;
  const cost=roundDemo(kg*pricePerKg);
@@ -837,7 +837,16 @@ function gasNote(x){
  if(!g||w.autoAmounts?.gasCost!==g.cost||Number(w.gasCost)!==g.cost)return '';
  return '<p class="demo-help" data-gas-plan>Gas · '+g.kgPer100+' kg per 100 guests · '+g.kg+' kg × '+money(g.pricePerKg)+'/kg = '+money(g.cost)+' for '+Number(x.pax)+' guests</p>';
 }
+function updateGasDefault(rates){
+ const plan=rates?.gasPlan;
+ // Only migrate the former Kalash default. Later edits, including 60, are explicit.
+ if(plan&&!plan.version&&plan.kgPer100===60&&plan.pricePerKg===250){
+  rates.gasPlan={version:2,kgPer100:36,pricePerKg:250};
+  rates.gas=gasEstimate(rates,100).perGuest;
+ }
+}
 function priceDrafts(){
+ updateGasDefault(db.autoCost);
  const rates=db.autoCost?{...db.autoCost,gas:gasEstimate(db.autoCost,100)?.perGuest}:null;
  for(const x of db.leads){
   fillDisposables(x);
@@ -904,7 +913,7 @@ function rateSetup(container){
  form.elements.gas.closest('label').hidden=true;
  form.elements.gas.readOnly=true;
  const readRates=()=>({...Object.fromEntries(autoFields.map(([k])=>[k,form.elements[k].valueAsNumber])),
-  gasPlan:{kgPer100:form.elements.kgPer100.valueAsNumber,pricePerKg:form.elements.pricePerKg.valueAsNumber}});
+  gasPlan:{version:2,kgPer100:form.elements.kgPer100.valueAsNumber,pricePerKg:form.elements.pricePerKg.valueAsNumber}});
  function preview(){
   const g=gasEstimate(readRates(),form.querySelector('#previewGuests').valueAsNumber);
   form.elements.gas.value=g?g.perGuest:'';
