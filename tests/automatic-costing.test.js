@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const {validSnapshot} = require('../lib/cloud');
 const html = require('node:fs').readFileSync(require.resolve('../index.html'),'utf8');
 const source = html.slice(html.indexOf('const autoFields='),html.indexOf('function priceDrafts('));
-const {priceOpenEnquiry,ratePlan} = new Function('isMulti','roundDemo',
-  source+';return {priceOpenEnquiry,ratePlan}')(x=>x.multi,n=>Math.round(n*100)/100);
+const {priceOpenEnquiry,ratePlan,missingAutoFields} = new Function('isMulti','roundDemo',
+  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields}')(x=>x.multi,n=>Math.round(n*100)/100);
 const rates = {group:50,people:2,wage:500,gas:5.25,supplies:4,trip:800,other:200,margin:20};
 
 test('staff rounds up by group, fixed charges apply once',()=>{
@@ -52,4 +52,12 @@ test('cloud accepts old records and validates complete rate plans',()=>{
     assert.equal(validSnapshot({...snapshot,autoCost}),false);
     assert.equal(ratePlan(autoCost,50),null);
   }
+});
+
+test('missing rates distinguish explicit zero from blank inputs and preserve the owner values',()=>{
+ const entered={...rates,gas:'0',trip:0,other:' ',margin:null};
+ assert.deepEqual(missingAutoFields(entered).map(([key])=>key),['other','margin']);
+ assert.equal(missingAutoFields().length,8);
+ assert.equal(missingAutoFields(rates).length,0);
+ assert.equal(entered.gas,'0');
 });
