@@ -23,3 +23,14 @@ test('100-guest quantities scale before buffer and final purchase rounding',()=>
  assert.equal(ctx.packagingTotals([item],0).valid,false);
  assert.equal(ctx.packagingTotals([{...item,basis:'bad'}],100).valid,false);
 });
+
+test('disposable index limits new purchases to the ten owner items',()=>{
+ const names=vm.runInContext('PACK_ITEMS',ctx);
+ assert.deepEqual(Array.from(names),['Tissue','Gloves','Mask','Cleaning cloth','Cleaning chemical','Silver foil','Table roll','Garbage bag','Packing roll','Toothpick']);
+ assert.equal(ctx.packKey('Aluminium foil roll'),ctx.packKey('Silver foil'));
+ assert.equal(ctx.packKey('Paper napkins / tissue'),ctx.packKey('Tissue'));
+ assert.equal(ctx.packKey('Food-safe wrapping film'),ctx.packKey('Packing roll'));
+ assert.equal(ctx.packPurchase({qty:.5,unit:'litre',basis:'hundred',buffer:0},150),.75);
+ assert.equal(ctx.packPurchase({qty:5,unit:'pair',basis:'hundred',buffer:0},150),8);
+ assert.equal(ctx.packagingTotals([{...rows[1],item:'Legacy plate'}],150).total,300);
+});
