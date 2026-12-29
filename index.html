@@ -516,6 +516,10 @@ dialog.estimate-review::backdrop{background:#102e27a6}
 .estimate-fields label{font-size:13px;display:grid;gap:6px}
 .estimate-fields input{min-width:0;width:100%}
 .quote-calc{background:#184838;color:white;border-radius:12px;padding:14px;margin:14px 0;line-height:1.6}
+.chef-plan{margin:12px 0;padding:14px;background:#f1f7f3;border:1px solid #c9dfd2;border-radius:12px;overflow-wrap:anywhere}
+.chef-plan summary{cursor:pointer;color:#19533d;font-weight:600}
+.chef-plan p{margin:7px 0}
+.chef-plan small{display:block;margin-top:6px}
 .auto-settings{max-width:820px;scroll-margin-top:90px}
 .auto-settings .rate-needed input{border-color:#b36a23;background:#fffaf1}
 .rate-progress{padding:10px 12px;background:#f2f7f4;border-radius:8px}
@@ -1320,7 +1324,7 @@ function demoText(rows){const groups=new Map();for(const r of rows){if(!groups.h
 const expFields=[['staffCost','Manpower cost'],['gasCost','Gas cost'],['disposableCost','Disposables cost'],['transportCost','Transport cost'],['otherCost','Other cost']];
 function parseDemoNum(v,max=1e9){if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=max?roundDemo(n):null;}
 /* Structured manpower costing: manual totals remain compatible with existing events. */
-const MANPOWER_ROLES=['Rasoya / Chef','Helper','Massi','Waiter','Tie Waiter','Pyaro','Model','CC Boys','Rojiya','Ghati','Cleaning','Supervisor','Other','General staff'];
+const MANPOWER_ROLES=['Rasoya / Chef','Helper','Massi','Waiter','Tie Waiter','Pyaro','Model','CC Boys','Rojiya','Ghati','Cleaning','Supervisor','Other','Vendor','General staff'];
 function manpowerTotals(rows){
  if(!Array.isArray(rows)||rows.length>100)return {valid:false,total:null,headcount:0,shifts:0,lines:[]};
  const lines=rows.map(r=>{
@@ -1633,7 +1637,68 @@ function costingFormFingerprint(form){
  // Include unnamed costing controls and dynamic item rows; omit view-only search/filter controls.
  return JSON.stringify([...form.querySelectorAll('input,select,textarea')].filter(el=>!['costDishSearch','costDishFilter','mdCatalogSearch'].includes(el.id)&&el.type!=='button'&&el.type!=='submit').map(el=>[el.name||el.id||Array.from(el.attributes).find(a=>a.name.startsWith('data-'))?.name||'',el.value,el.type==='checkbox'||el.type==='radio'?el.checked:null]));
 }
-function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax}={}){
+function chefRequired(dish){
+ const clean=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
+ const name=clean(dish.name),cat=clean(dish.known?.cat);
+ if(!name||['with','without'].includes(dish.supplyMode))return false;
+ // Free-text headings can carry over to unrelated dishes. Trust only a matched catalogue category.
+ const cold=/(?:^| )(?:salads?|salads? accompaniments|salad bar|salad counter|kachumbar|kachumber|ice ?creams?|ice ?cream counter|kulfi|pickles?|aa?chaa?r|chutn(?:ey|y|i)s?|chatn(?:ey|y|i)|mukh ?wa(?:s|sh)|mukhvaas|mukhvas|mouth fresheners?|paan|pan|(?:paan|pan) (?:counter|stall|mukhwas|mukhwash)|सलाद|आइस ?क्रीम|अचार|चटनी|पान|मुखवास|સલાડ|આઇસક્રીમ|અથાણું|ચટણી|પાન|મુખવાસ)$/u;
+ const water=/^(?:(?:packaged|drinking|mineral|chilled|pure|small|large|bisleri) )*(?:bottled water|water|paani|pani|पानी|पानी की बोतल|પાણી)(?: ?(?:bo+t+le?s?|botal|botel|glass))?(?: ?\d+ ?(?:ml|l|lt|litres?|liters?))?$/u;
+ return !cold.test(name)&&!water.test(name)&&!cold.test(cat);
+}
+function chefPlan(groups,pax){
+ const counted=[],excluded=[];
+ for(const {label,items} of groups){
+  const seen=new Set();
+  for(const item of items){
+   const key=String(item.name||'').trim().replace(/\s+/g,' ').toLowerCase();
+   if(!key)continue;
+   const title=(label?label+' · ':'')+item.name;
+   if(seen.has(key)||!chefRequired(item)){excluded.push(title);continue}
+   seen.add(key);counted.push(title);
+  }
+ }
+ return {counted,excluded,helpers:Number.isInteger(pax)&&pax>0?5*Math.ceil(pax/100):0};
+}
+function mountChefPlan(section,eventPax,functions,active){
+ if(!section)return;
+ const box=document.createElement('div');
+ box.className='chef-plan';
+ box.innerHTML='<strong>Menu staffing estimate</strong><p data-count aria-live="polite"></p><details><summary>Check chef count</summary><p data-included></p><p data-skipped></p></details><p class="demo-help">One chef per distinct in-house dish per meal. Support staff are shared, 5 per role per 100 booked guests. Review shifts for multi-day events.</p><button type="button" class="secondary">Use role quantities</button><small data-help></small>';
+ section.querySelector('#staffManual').before(box);
+ const button=box.querySelector('button'),help=box.querySelector('[data-help]');
+ const saved=functions.map(f=>({id:f.id,label:[f.date,f.name,f.meal].filter(Boolean).join(' · '),
+  items:demoMenuRows(f.menu).map((r,i)=>({...r,supplyMode:dishSupply(f,r,i).mode}))}));
+ let plan,last;
+ button.onclick=()=>{
+  const body=$('staffRows'),mode=$('staffMode');
+  if(!plan?.helpers||mode.value==='schedule')return;
+  if(body.rows.length||$('staffManualValue').value!==''){
+   if(!confirm('Replace the current manpower estimate with these quantities? Enter each role’s rate before saving.'))return;
+  }
+  const roles=[['Rasoya / Chef',plan.counted.length],['Massi',plan.helpers],['Vendor',plan.helpers],['Ghati',plan.helpers]];
+  body.innerHTML=roles.filter(([,qty])=>qty>0).map(([role,qty])=>manpowerRowMarkup({role,qty,shifts:1,rate:'',note:''})).join('');
+  mode.value='roles';
+  mode.dispatchEvent(new Event('change',{bubbles:true}));
+  body.querySelector('[data-mp="rate"]')?.focus();
+ };
+ return items=>{
+  const groups=saved.length?saved.map(f=>f.id===active?{...f,items}:f):[{items}];
+  plan=chefPlan(groups,Number(eventPax));
+  const key=JSON.stringify(plan);
+  if(last!==key){
+   last=key;
+   box.querySelector('[data-count]').textContent='Chef '+plan.counted.length+' · Massi '+plan.helpers+' · Vendor '+plan.helpers+' · Ghati '+plan.helpers;
+   box.querySelector('[data-included]').textContent='Counted ('+plan.counted.length+') — '+(plan.counted.join(', ')||'None');
+   box.querySelector('[data-skipped]').textContent='Excluded or repeated ('+plan.excluded.length+') — '+(plan.excluded.join(', ')||'None');
+  }
+  const scheduled=$('staffMode').value==='schedule';
+  button.disabled=scheduled||!plan.helpers;
+  help.textContent=scheduled?'Your day-wise schedule is active.':'This replaces the estimate. Enter rates before saving.';
+ };
+}
+function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax,functions=[],activeId}={}){
+
  const body=panel.querySelector(multi?'#mdDishRows':'#demoCostRows');if(!body)return;
  const table=body.closest('table'),wrap=table.closest('.tablewrap');if(!table||!wrap)return;
  panel.classList.add('costing-workspace','costing-simple','costing-compact','costing-three-index','costing-no-vendor');wrap.classList.add('costing-dish-wrap');table.classList.add('costing-dish-table');
@@ -1707,7 +1772,8 @@ function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax}
  panel.addEventListener('invalid',e=>{for(let n=e.target.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true},true);
  form?.addEventListener('invalid',e=>{if(e.target.closest('.cost-filtered-out'))clear();for(let n=e.target.parentElement;n;n=n.parentElement)if(n.tagName==='DETAILS')n.open=true},true);
  foot.querySelector('#costCalcShortcut').onclick=()=>panel.querySelector(multi?'#mdCost':'#refreshLiveCost')?.click();foot.querySelector('#costSaveShortcut').onclick=()=>form?.requestSubmit();
- panel.costingUXUpdate=v=>{current=v.items;const s=costingSummary(v),priced=s.priced;
+ let refreshChef;
+ panel.costingUXUpdate=v=>{current=v.items;refreshChef?.(current);const s=costingSummary(v),priced=s.priced;
  overview.querySelector('#costActiveName').textContent=multi?(form?.elements.name?.value||'Selected function'):'Menu food costing';
  overview.querySelector('#costActiveMeta').textContent=multi?[form?.elements.date?.value,form?.elements.meal?.value,form?.elements.food?.value].filter(Boolean).join(' · '):'Ingredient and vendor rates';
  overview.querySelector('#costFoodPerGuest').textContent=s.perGuest===null?'—':money(s.perGuest);
@@ -1740,6 +1806,8 @@ function enhanceCostingWorkspace(panel,{multi=false,items=[],pax=0,eventPax=pax}
  const staffSection=panel.querySelector('#staffMode')?.closest('section'),packSection=panel.querySelector('#packMode')?.closest('section');
  const staffCard=costIndex.querySelector('#costIndex-staff')?.closest('.permanent-index-card'),packCard=costIndex.querySelector('#costIndex-pack')?.closest('.permanent-index-card');
  function setupIndex(section,card,title,scope){if(!section||!card)return;section.classList.add('three-index-section','index-boundary');const heading=section.querySelector('h3');if(heading)heading.textContent=title;const strip=document.createElement('div');strip.className='three-index-strip';strip.append(card);if(scope){const note=document.createElement('small');note.className='three-index-scope';note.textContent=scope;strip.append(note)}section.insertBefore(strip,section.firstChild?.nextSibling||null)}
+ refreshChef=mountChefPlan(staffSection,eventPax,functions,activeId);
+ panel.querySelector('#staffMode')?.addEventListener('change',()=>refreshChef?.(current));
  setupIndex(staffSection,staffCard,'02 · Manpower Cost Index',multi?'Shared event costs · booked guests':'Current event costs');
  setupIndex(packSection,packCard,'03 · Disposables Cost Index',multi?'Shared event costs · function packaging separate':'Current event costs');
  // An unused role/item is a suggestion, not a charged line. Add only on an explicit click.
@@ -1958,7 +2026,7 @@ function saveFunction(allowMissingMenu=false){
   multiSetFunction(x,next);const ok=persist();if(ok)panel.studioMarkSaved?.();return ok
  }
  if(active){
- const f=$('mdFunctionForm');if(costStage)enhanceCostingWorkspace(panel,{multi:true,items:fr.p.items,pax:active.pax,eventPax:x.pax});f.oninput=e=>{rateCardInput(f,fr.p.items,e.target);syncSupplyFields(f,'data-mf-rate');packPreview();previewFunctionDishes()};syncSupplyFields(f,'data-mf-rate');packPreview();previewFunctionDishes();f.onsubmit=e=>{e.preventDefault();if(saveFunction(true)){if(costStage&&costingFormFingerprint($('mdExpenses'))!==initialExpenseDraft&&!saveExpenses())return;render();notify('Function saved')}};
+ const f=$('mdFunctionForm');if(costStage)enhanceCostingWorkspace(panel,{multi:true,items:fr.p.items,pax:active.pax,eventPax:x.pax,functions:multiFunctions(x),activeId:active.id});f.oninput=e=>{rateCardInput(f,fr.p.items,e.target);syncSupplyFields(f,'data-mf-rate');packPreview();previewFunctionDishes()};syncSupplyFields(f,'data-mf-rate');packPreview();previewFunctionDishes();f.onsubmit=e=>{e.preventDefault();if(saveFunction(true)){if(costStage&&costingFormFingerprint($('mdExpenses'))!==initialExpenseDraft&&!saveExpenses())return;render();notify('Function saved')}};
  $('mdPackAdd').onclick=()=>{if($('mdPackRows').rows.length>=100)return notify('Maximum 100 packaging lines');$('mdPackRows').insertAdjacentHTML('beforeend',packagingRow({}));packPreview()};
  $('mdPackRows').onclick=e=>{const b=e.target.closest('[data-pack-remove]');if(b){b.closest('tr').remove();packPreview()}};
  $('mdRemove').onclick=()=>{if(!confirm('Remove this function from the draft event?'))return;m.functions=fs.filter(f=>f.id!==active.id);m.active=m.functions[0]?.id;persist();render()};
