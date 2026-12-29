@@ -108,12 +108,12 @@ test('staff index leaves manual, scheduled, approved and confirmed records alone
 test('gas scales by exact booked guests once across meals, even without staffing rates',()=>{
  const x={pax:100,status:'New',work:{multi:{enabled:true,functions:[{},{}]}}};
  fillGasCost(x);
- assert.equal(x.work.gasCost,9000);
+ assert.equal(x.work.gasCost,7500);
  x.pax=101;
  fillGasCost(x);
- assert.equal(x.work.gasCost,9090);
- assert.equal(gasEstimate(null,101).kg,36.36);
- assert.equal(gasEstimate(null,500).cost,45000);
+ assert.equal(x.work.gasCost,7575);
+ assert.equal(gasEstimate(null,101).kg,30.3);
+ assert.equal(gasEstimate(null,500).cost,37500);
  assert.equal(gasEstimate(null,0),null);
  x.work.gasCost=0;
  fillGasCost(x);
@@ -142,16 +142,20 @@ test('saved kg settings validate and reprice only generated gas costs',()=>{
  }
 });
 
-test('old default moves to 36 kg per 100 once and respects later settings',()=>{
+test('old default moves to 30 kg per 100 once and respects later settings',()=>{
  const r={...rates,gas:150,gasPlan:{kgPer100:60,pricePerKg:250}};
  updateGasDefault(r);
- assert.equal(r.gas,90);
- assert.equal(ratePlan(r,150).amounts.gasCost,13500);
+ assert.equal(r.gas,75);
+ assert.equal(ratePlan(r,150).amounts.gasCost,11250);
  assert.ok(validSnapshot({profile:{},leads:[],customers:[],autoCost:r}));
  const open={status:'New',pax:100,work:{autoAmounts:{gasCost:15000},gasCost:15000}};
  priceOpenEnquiry(open,r);
- assert.equal(open.work.gasCost,9000);
- for(const gasPlan of [{version:2,kgPer100:60,pricePerKg:250},{kgPer100:40,pricePerKg:250},{kgPer100:60,pricePerKg:200}]){
+ assert.equal(open.work.gasCost,7500);
+ const previous={...rates,gas:90,gasPlan:{version:2,kgPer100:36,pricePerKg:250}};
+ updateGasDefault(previous);
+ assert.deepEqual(previous.gasPlan,{version:3,kgPer100:30,pricePerKg:250});
+ assert.equal(previous.gas,75);
+ for(const gasPlan of [{version:3,kgPer100:36,pricePerKg:250},{version:2,kgPer100:60,pricePerKg:250},{kgPer100:40,pricePerKg:250},{kgPer100:60,pricePerKg:200}]){
   const settings={gasPlan};
   updateGasDefault(settings);
   assert.equal(settings.gasPlan,gasPlan);
