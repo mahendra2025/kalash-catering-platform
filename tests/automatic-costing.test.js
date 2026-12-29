@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const {validSnapshot} = require('../lib/cloud');
 const html = require('node:fs').readFileSync(require.resolve('../index.html'),'utf8');
 const source = html.slice(html.indexOf('const autoFields='),html.indexOf('function priceDrafts('));
-const {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex} = new Function('isMulti','roundDemo',
-  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex}')(x=>x.multi,n=>Math.round(n*100)/100);
+const {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost} = new Function('isMulti','roundDemo',
+  source+';return {priceOpenEnquiry,ratePlan,missingAutoFields,fillStaffIndex,gasEstimate,fillGasCost}')(x=>x.multi,n=>Math.round(n*100)/100);
 const rates = {group:50,people:2,wage:500,gas:5.25,supplies:4,trip:800,other:200,margin:20};
 
 test('staff rounds up by group, fixed charges apply once',()=>{
@@ -103,4 +103,41 @@ test('staff index leaves manual, scheduled, approved and confirmed records alone
   const x={status:'Confirmed',work:{},pax:100};
   fillStaffIndex(x,rates);
   assert.deepEqual(x.work,{});
+});
+
+test('gas scales by exact booked guests once across meals, even without staffing rates',()=>{
+ const x={pax:100,status:'New',work:{multi:{enabled:true,functions:[{},{}]}}};
+ fillGasCost(x);
+ assert.equal(x.work.gasCost,15000);
+ x.pax=101;
+ fillGasCost(x);
+ assert.equal(x.work.gasCost,15150);
+ assert.equal(gasEstimate(null,101).kg,60.6);
+ assert.equal(gasEstimate(null,500).cost,75000);
+ assert.equal(gasEstimate(null,0),null);
+ x.work.gasCost=0;
+ fillGasCost(x);
+ assert.equal(x.work.gasCost,0);
+ for(const locked of [{status:'Confirmed'},{work:{approved:{}}},{work:{multi:{approved:{}}}},{clientShare:{}},{work:{billing:{}}}]){
+  const y={status:'New',pax:100,...locked};
+  fillGasCost(y);
+  assert.equal(y.work?.gasCost,undefined);
+ }
+});
+
+test('saved kg settings validate and reprice only generated gas costs',()=>{
+ const autoCost={...rates,gas:150,gasPlan:{kgPer100:60,pricePerKg:250}};
+ const snapshot={profile:{},leads:[],customers:[],autoCost};
+ assert.ok(validSnapshot(snapshot));
+ assert.equal(ratePlan(autoCost,200).amounts.gasCost,30000);
+ const x={pax:100,status:'New',work:{gasCost:525,autoAmounts:{gasCost:525}}};
+ priceOpenEnquiry(x,autoCost);
+ assert.equal(x.work.gasCost,15000);
+ x.work.gasCost=400;
+ priceOpenEnquiry(x,autoCost);
+ fillGasCost(x,autoCost);
+ assert.equal(x.work.gasCost,400);
+ for(const pricePerKg of [0,-1,250.001,'250',null]){
+  assert.equal(validSnapshot({...snapshot,autoCost:{...autoCost,gasPlan:{kgPer100:60,pricePerKg}}}),false);
+ }
 });
