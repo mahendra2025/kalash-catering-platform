@@ -3,7 +3,8 @@
   "outputDirectory": "public",
   "functions": {
     "api/*.js": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "lib/pdf-engine.cjs"
     }
   },
   "headers": [
@@ -30,5 +31,6 @@
       "source": "/landing.html",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "buildCommand": "node build-pdf.js && node test-pdf.js"
 }
