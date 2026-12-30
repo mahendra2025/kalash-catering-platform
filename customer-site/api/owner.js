@@ -37,6 +37,11 @@ module.exports=async(req,res)=>{
  if(op==='open'){const [saved]=await read(path+'&select=revision,sheet');return reply(200,{event:e,functions:meals(e),saved})}
  if(op==='estimate'){
  let f=meals(e)[index];if(!Number.isInteger(index)||!f?.dishes?.length)return err(400,'No menu selected')
+ if(process.env.MENUCOST_SERVICE_ORIGIN){
+  const owners=await read('kalash_owner_workspace?select=revision&limit=1')
+  if(!owners.length)return err(403,'Owner access required')
+  return reply(200,await require('../lib/central-estimate')(f))
+ }
  let cat=await upstream('/api/catalog')
  if(!Array.isArray(cat.data))return err(503,'Catalogue unavailable')
  let names=new Map(cat.data.map(x=>[x.name,x.cat]))

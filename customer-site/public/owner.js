@@ -41,7 +41,7 @@ function grocery(f,r){
  for(let d of f.dishes)if(!items.length||missing.has(d)||!known.has(d)){
  let rate=known.get(d)?.rate;rows.push([0,d,f.pax,rate>0?rate:null,'guest',[[f.dishes.indexOf(d),1]]])
  }
- return {rows,note:(items.length?'MenuCost ingredients · quantities rounded up to 0.001 unit. ':'')+(rows.length>items.length?'Rows marked guest use a dish rate per guest. ':'')+'Check all provisional rates and portions.'}
+ return {rows,note:(r.centralNote?r.centralNote+' ':'')+(items.length?'MenuCost ingredients · quantities rounded up to 0.001 unit. ':'')+(rows.length>items.length?'Rows marked guest use a dish rate per guest. ':'')+'Check all provisional rates and portions.'}
 }
 function newIndex(f){
  return f.dishes.map(name=>({name,mode:'own',vendor:'',unit:'guest',fee:null}))
